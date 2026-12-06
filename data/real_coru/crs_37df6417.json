@@ -2,7 +2,7 @@
  "invoice_number": "2519\\2022",
  "invoice_date": "2022-12-29",
  "vendor_name": "Masryia tanta outlet",
- "vendor_tax_number": "662929463",
+ "vendor_tax_number": null,
  "buyer_name": null,
  "currency": null,
  "subtotal": null,
@@ -10,6 +10,7 @@
  "grand_total": 255.0,
  "_unlabeled_fields": [
   "buyer_name",
+  "vendor_tax_number",
   "subtotal"
  ],
  "_source": {
