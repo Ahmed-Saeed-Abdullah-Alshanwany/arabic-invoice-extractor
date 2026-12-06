@@ -20,8 +20,8 @@ from invoice_extractor.errors import AppError
 from invoice_extractor.files import page_images
 from invoice_extractor.llm import (
     _SYSTEM_PROMPT,
+    AttemptClock,
     ProviderSettings,
-    RetryPolicy,
     complete_chat,
     extract_json_object,
     raw_from_payload,
@@ -52,7 +52,7 @@ def extract_with_vision(
     data: bytes,
     settings: ProviderSettings,
     *,
-    retry: RetryPolicy | None = None,
+    clock: AttemptClock | None = None,
 ) -> RawInvoice:
     """Read invoice fields from the page image. Returns a RawInvoice."""
     if settings.name != "groq":
@@ -77,7 +77,7 @@ def extract_with_vision(
         tuned,
         _SYSTEM_PROMPT,
         _USER,
-        retry=retry,
+        clock=clock,
         images=urls,
     )
     try:

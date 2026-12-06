@@ -13,7 +13,7 @@ from invoice_extractor.llm import (
     load_settings,
 )
 from invoice_extractor.pipeline import extract_bytes
-from tests.conftest import ENGLISH_INVOICE, text_to_pdf
+from tests.conftest import ENGLISH_INVOICE, text_to_pdf, tiny_png
 
 
 def test_fenced_json_with_commentary():
@@ -195,6 +195,121 @@ def test_groq_retries_429_and_honors_retry_after(monkeypatch):
     assert raw.invoice_number == "INV-3"
     assert sleeps == [2.0, 2.0]
     assert calls["n"] == 3
+
+
+def test_retry_budget_is_shared_across_the_json_fallback(monkeypatch):
+    sleeps: list[float] = []
+    payloads: list[dict] = []
+    monkeypatch.setattr("invoice_extractor.llm.time.sleep", lambda delay: sleeps.append(delay))
+    step = {"n": 0}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        step["n"] += 1
+        payloads.append(json)
+        if step["n"] == 1:
+            return _HTTPResponse(429, "slow", headers={"retry-after": "20"})
+        if step["n"] == 2:
+            return _HTTPResponse(400, '{"error":{"code":"json_validate_failed"}}')
+        return _HTTPResponse(429, "slow", headers={"retry-after": "20"})
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    settings = ProviderSettings(
+        name="groq",
+        model="openai/gpt-oss-20b",
+        base_url="https://api.groq.com/openai/v1",
+        api_key="test-key",
+    )
+    with pytest.raises(AppError) as caught:
+        extract_with_llm("Vendor Example Co total 1", settings)
+    assert sleeps == [20.0]
+    assert "response_format" not in payloads[-1]
+    assert caught.value.code == "rate_limited"
+    assert caught.value.retry_after == 20
+
+
+def test_api_deadline_shrinks_the_timeout_and_blocks_a_late_retry(monkeypatch):
+    now = {"t": 1000.0}
+    sleeps: list[float] = []
+    timeouts: list[float] = []
+    monkeypatch.setenv("GROQ_API_RETRY_BUDGET_SECONDS", "100")
+    monkeypatch.setenv("GROQ_API_DEADLINE_SECONDS", "15")
+    monkeypatch.setattr("invoice_extractor.llm.time.monotonic", lambda: now["t"])
+
+    def sleep(delay: float) -> None:
+        sleeps.append(delay)
+        now["t"] += delay
+
+    monkeypatch.setattr("invoice_extractor.llm.time.sleep", sleep)
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        timeouts.append(timeout)
+        return _HTTPResponse(429, "slow", headers={"retry-after": "10"})
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    settings = ProviderSettings(
+        name="groq",
+        model="openai/gpt-oss-20b",
+        base_url="https://api.groq.com/openai/v1",
+        api_key="test-key",
+        timeout=60,
+    )
+    with pytest.raises(AppError) as caught:
+        extract_with_llm("Vendor Example Co total 1", settings)
+    assert timeouts == [15, 5]
+    assert sleeps == [10.0]
+    assert caught.value.code == "deadline_exceeded"
+    assert caught.value.status_code == 503
+    assert caught.value.retry_after == 10
+
+
+def test_deadline_includes_work_before_the_model_call(monkeypatch):
+    now = {"t": 0.0}
+    posts = {"n": 0}
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_API_DEADLINE_SECONDS", "45")
+    monkeypatch.setattr("invoice_extractor.llm.time.monotonic", lambda: now["t"])
+
+    def read_image(_image):
+        now["t"] += 50
+        return "Invoice number: INV-1\nVendor: Example Co\nGrand total: 10\n"
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        posts["n"] += 1
+        return _fake_response('{"invoice_number": "INV-1", "grand_total": 10, "line_items": []}')
+
+    monkeypatch.setattr("invoice_extractor.pipeline.read_image", read_image)
+    monkeypatch.setattr("httpx.post", fake_post)
+    with pytest.raises(AppError) as caught:
+        extract_bytes(tiny_png(), "photo.png")
+    assert caught.value.code == "deadline_exceeded"
+    assert caught.value.retry_after == 1
+    assert posts["n"] == 0
+
+
+def test_eval_retry_ignores_the_api_deadline(monkeypatch):
+    sleeps: list[float] = []
+    calls = {"n": 0}
+    monkeypatch.setenv("GROQ_API_DEADLINE_SECONDS", "1")
+    monkeypatch.setenv("GROQ_API_RETRY_BUDGET_SECONDS", "1")
+    monkeypatch.setattr("invoice_extractor.llm.time.sleep", lambda delay: sleeps.append(delay))
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _HTTPResponse(429, "slow", headers={"retry-after": "40"})
+        return _fake_response('{"invoice_number": "INV-6", "grand_total": 1, "line_items": []}')
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    settings = ProviderSettings(
+        name="groq",
+        model="openai/gpt-oss-20b",
+        base_url="https://api.groq.com/openai/v1",
+        api_key="test-key",
+    )
+    raw = extract_with_llm("Vendor Example Co total 1", settings, retry=EVAL_RETRY)
+    assert raw.invoice_number == "INV-6"
+    assert sleeps == [40.0]
 
 
 def test_api_budget_stops_before_a_long_retry(monkeypatch):
