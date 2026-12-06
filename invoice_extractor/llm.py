@@ -39,33 +39,63 @@ _API_RETRY_BUDGET_SECONDS = 30.0
 logger = logging.getLogger("invoice_extractor.llm")
 
 
+_API_DEADLINE_SECONDS = 45.0
+
+
 @dataclass(frozen=True)
 class RetryPolicy:
-    """How long to wait on HTTP 429.
+    """How long one request may wait on HTTP 429, and when the request dies.
 
-    The API uses a total budget of about 30s so a request cannot hang.
-    The eval CLI uses no total budget and may wait up to 120s on each try.
+    The API shares one sleep budget of about 30s across every Groq call in the
+    request, including the json_validate_failed retry, and a 45s deadline from
+    the start. The eval CLI has neither cap: five tries, each wait up to 120s.
     """
 
     max_retries: int = _MAX_429_RETRIES
     max_wait: float = _MAX_RETRY_AFTER_SECONDS
     budget: float | None = _API_RETRY_BUDGET_SECONDS
+    deadline: float | None = None
+
+
+@dataclass
+class AttemptClock:
+    """Mutable wait and deadline for a single extract call."""
+
+    policy: RetryPolicy
+    started: float
+    waited: float = 0.0
+
+    def remaining(self) -> float | None:
+        if self.policy.deadline is None:
+            return None
+        return self.started + self.policy.deadline - time.monotonic()
+
+
+def _env_seconds(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return default
 
 
 def api_retry_policy() -> RetryPolicy:
-    """Budget for one API request. GROQ_API_RETRY_BUDGET_SECONDS overrides it."""
-    raw = os.getenv("GROQ_API_RETRY_BUDGET_SECONDS", "").strip()
-    budget = _API_RETRY_BUDGET_SECONDS
-    if raw:
-        try:
-            budget = max(0.0, float(raw))
-        except ValueError:
-            budget = _API_RETRY_BUDGET_SECONDS
-    return RetryPolicy(budget=budget)
+    """API limits. The eval policy is EVAL_RETRY and ignores these variables."""
+    return RetryPolicy(
+        budget=_env_seconds("GROQ_API_RETRY_BUDGET_SECONDS", _API_RETRY_BUDGET_SECONDS),
+        deadline=_env_seconds("GROQ_API_DEADLINE_SECONDS", _API_DEADLINE_SECONDS),
+    )
 
 
-# Five tries, each wait capped at 120s, no total cap. Eval only.
-EVAL_RETRY = RetryPolicy(budget=None)
+def start_clock(policy: RetryPolicy | None = None) -> AttemptClock:
+    """Start the request clock. Pass EVAL_RETRY to skip the API caps."""
+    return AttemptClock(policy=policy or api_retry_policy(), started=time.monotonic())
+
+
+# Five tries, each wait capped at 120s, no total cap and no deadline. Eval only.
+EVAL_RETRY = RetryPolicy(budget=None, deadline=None)
 
 
 @dataclass(frozen=True)
@@ -126,6 +156,7 @@ def extract_with_llm(
     settings: ProviderSettings,
     *,
     retry: RetryPolicy | None = None,
+    clock: AttemptClock | None = None,
 ) -> RawInvoice:
     """Send OCR text to the configured model and parse the JSON object it returns."""
     if settings.name != "ollama" and not settings.api_key:
@@ -145,7 +176,7 @@ def extract_with_llm(
         settings,
         _SYSTEM_PROMPT,
         f"Invoice OCR text:\n{clipped}",
-        retry=retry,
+        clock=clock or start_clock(retry),
     )
     try:
         return raw_from_payload(extract_json_object(content))
@@ -165,6 +196,7 @@ def complete_chat(
     user: str,
     *,
     retry: RetryPolicy | None = None,
+    clock: AttemptClock | None = None,
 ) -> str:
     """POST /chat/completions. The API key stays in the header and out of errors.
 
@@ -176,12 +208,13 @@ def complete_chat(
     headers = {"Content-Type": "application/json"}
     if settings.api_key:
         headers["Authorization"] = f"Bearer {settings.api_key}"
-    policy = retry or api_retry_policy()
+    # One clock for this request, shared with the json_validate_failed retry.
+    clock = clock or start_clock(retry)
     json_mode = True
     dropped_json_mode = False
     while True:
         payload = _chat_payload(settings, system, user, json_mode=json_mode)
-        response = _post(url, headers, payload, settings, policy)
+        response = _post(url, headers, payload, settings, clock)
         if _json_validate_failed(response) and json_mode and not dropped_json_mode:
             detail = _safe_detail(response.text, settings.api_key)
             logger.warning(
@@ -239,31 +272,36 @@ def _post(
     headers: dict,
     payload: dict,
     settings: ProviderSettings,
-    policy: RetryPolicy,
+    clock: AttemptClock,
 ) -> httpx.Response:
-    """POST once, then retry HTTP 429. Stop early when the API budget is spent."""
+    """POST once, then retry HTTP 429. The clock is shared by every call in the request."""
+    policy = clock.policy
     retries = 0
-    waited = 0.0
     while True:
+        timeout = _timeout_for_attempt(settings.timeout, clock)
         try:
-            response = httpx.post(url, json=payload, headers=headers, timeout=settings.timeout)
+            response = httpx.post(url, json=payload, headers=headers, timeout=timeout)
+        except httpx.TimeoutException as exc:
+            if _deadline_passed(clock):
+                raise _deadline_error() from exc
+            raise AppError(
+                "llm_unavailable",
+                f"The language model could not be reached ({settings.name}).",
+                502,
+            ) from exc
         except httpx.HTTPError as exc:
             raise AppError(
                 "llm_unavailable",
                 f"The language model could not be reached ({settings.name}).",
                 502,
             ) from exc
+        if _deadline_passed(clock):
+            raise _deadline_error()
         if response.status_code != 429 or retries >= policy.max_retries:
             return response
         retries += 1
         delay = _retry_delay(response, retries, policy.max_wait)
-        if policy.budget is not None and waited + delay > policy.budget:
-            raise AppError(
-                "rate_limited",
-                "The model is rate limiting requests. Try again after the Retry-After delay.",
-                503,
-                retry_after=max(1, math.ceil(delay)),
-            )
+        _reserve_wait(clock, delay)
         logger.warning(
             "HTTP 429 from %s; retry %s/%s in %.1fs",
             settings.name,
@@ -272,7 +310,48 @@ def _post(
             delay,
         )
         time.sleep(delay)
-        waited += delay
+        clock.waited += delay
+
+
+def _timeout_for_attempt(configured: float, clock: AttemptClock) -> float:
+    """Shorten the HTTP timeout so a call cannot run past the request deadline."""
+    remaining = clock.remaining()
+    if remaining is None:
+        return configured
+    if remaining <= 0:
+        raise _deadline_error()
+    return min(configured, remaining)
+
+
+def _reserve_wait(clock: AttemptClock, delay: float) -> None:
+    """Refuse a sleep that would pass the shared budget or the request deadline."""
+    retry_after = max(1, math.ceil(delay))
+    budget = clock.policy.budget
+    if budget is not None and clock.waited + delay > budget:
+        raise AppError(
+            "rate_limited",
+            "The model is rate limiting requests. Try again after the Retry-After delay.",
+            503,
+            retry_after=retry_after,
+        )
+    remaining = clock.remaining()
+    if remaining is not None and delay > remaining:
+        raise _deadline_error(retry_after)
+
+
+def _deadline_passed(clock: AttemptClock) -> bool:
+    remaining = clock.remaining()
+    return remaining is not None and remaining <= 0
+
+
+def _deadline_error(retry_after: int = 1) -> AppError:
+    return AppError(
+        "deadline_exceeded",
+        "The request deadline passed before the model finished. "
+        "Try again after the Retry-After delay.",
+        503,
+        retry_after=retry_after,
+    )
 
 
 def _json_validate_failed(response: httpx.Response) -> bool:

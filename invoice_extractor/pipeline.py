@@ -9,7 +9,14 @@ from invoice_extractor.digits import normalize_digits
 from invoice_extractor.errors import AppError
 from invoice_extractor.files import load_document
 from invoice_extractor.heuristic import parse_invoice_text
-from invoice_extractor.llm import ProviderSettings, RetryPolicy, extract_with_llm, load_settings
+from invoice_extractor.llm import (
+    AttemptClock,
+    ProviderSettings,
+    RetryPolicy,
+    extract_with_llm,
+    load_settings,
+    start_clock,
+)
 from invoice_extractor.numbers import parse_amount
 from invoice_extractor.ocr import read_image
 from invoice_extractor.schema import (
@@ -31,6 +38,8 @@ def extract_bytes(
 ) -> InvoiceExtraction:
     """Extract one invoice. filename is unused; the file header decides the type."""
     del filename
+    # The API clock starts here, before OCR, and is shared by every Groq call.
+    clock = start_clock(retry)
     loaded = load_document(data)
     if loaded.embedded_text:
         text = loaded.embedded_text
@@ -40,7 +49,7 @@ def extract_bytes(
             raise AppError("no_text", "No readable text was found in this file.", 422)
         text = "\n".join(read_image(image) for image in loaded.images)
         source = "ocr"
-    return extract_text(text, source=source, settings=settings, retry=retry)
+    return extract_text(text, source=source, settings=settings, clock=clock)
 
 
 def extract_text(
@@ -48,7 +57,7 @@ def extract_text(
     *,
     source: str = "ocr",
     settings: ProviderSettings | None = None,
-    retry: RetryPolicy | None = None,
+    clock: AttemptClock | None = None,
 ) -> InvoiceExtraction:
     """Run the configured reader on text that is already extracted."""
     normalized = normalize_digits(text)
@@ -62,7 +71,7 @@ def extract_text(
     if chosen.name == "heuristic":
         raw = parse_invoice_text(normalized)
     else:
-        raw = extract_with_llm(normalized, chosen, retry=retry)
+        raw = extract_with_llm(normalized, chosen, clock=clock)
     return build_invoice(raw, provider=chosen.name, source=source, source_text=normalized)
 
 
