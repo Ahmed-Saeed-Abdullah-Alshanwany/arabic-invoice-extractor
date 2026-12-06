@@ -6,6 +6,7 @@ HTTP shape, so one function serves both. The offline parser is not a model.
 
 import json
 import logging
+import math
 import os
 import time
 from dataclasses import dataclass
@@ -34,7 +35,37 @@ field_confidence maps field names to a number from 0 to 1. Omit it if you are un
 _INVOICE_KEYS = ("line_items", "grand_total", "invoice_number", "vendor_name", "subtotal")
 _MAX_429_RETRIES = 5
 _MAX_RETRY_AFTER_SECONDS = 120.0
+_API_RETRY_BUDGET_SECONDS = 30.0
 logger = logging.getLogger("invoice_extractor.llm")
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    """How long to wait on HTTP 429.
+
+    The API uses a total budget of about 30s so a request cannot hang.
+    The eval CLI uses no total budget and may wait up to 120s on each try.
+    """
+
+    max_retries: int = _MAX_429_RETRIES
+    max_wait: float = _MAX_RETRY_AFTER_SECONDS
+    budget: float | None = _API_RETRY_BUDGET_SECONDS
+
+
+def api_retry_policy() -> RetryPolicy:
+    """Budget for one API request. GROQ_API_RETRY_BUDGET_SECONDS overrides it."""
+    raw = os.getenv("GROQ_API_RETRY_BUDGET_SECONDS", "").strip()
+    budget = _API_RETRY_BUDGET_SECONDS
+    if raw:
+        try:
+            budget = max(0.0, float(raw))
+        except ValueError:
+            budget = _API_RETRY_BUDGET_SECONDS
+    return RetryPolicy(budget=budget)
+
+
+# Five tries, each wait capped at 120s, no total cap. Eval only.
+EVAL_RETRY = RetryPolicy(budget=None)
 
 
 @dataclass(frozen=True)
@@ -90,7 +121,12 @@ def load_settings() -> ProviderSettings:
     )
 
 
-def extract_with_llm(text: str, settings: ProviderSettings) -> RawInvoice:
+def extract_with_llm(
+    text: str,
+    settings: ProviderSettings,
+    *,
+    retry: RetryPolicy | None = None,
+) -> RawInvoice:
     """Send OCR text to the configured model and parse the JSON object it returns."""
     if settings.name != "ollama" and not settings.api_key:
         raise AppError(
@@ -105,7 +141,12 @@ def extract_with_llm(text: str, settings: ProviderSettings) -> RawInvoice:
             503,
         )
     clipped = text[:12000]
-    content = complete_chat(settings, _SYSTEM_PROMPT, f"Invoice OCR text:\n{clipped}")
+    content = complete_chat(
+        settings,
+        _SYSTEM_PROMPT,
+        f"Invoice OCR text:\n{clipped}",
+        retry=retry,
+    )
     try:
         return raw_from_payload(extract_json_object(content))
     except AppError:
@@ -118,7 +159,13 @@ def extract_with_llm(text: str, settings: ProviderSettings) -> RawInvoice:
         ) from exc
 
 
-def complete_chat(settings: ProviderSettings, system: str, user: str) -> str:
+def complete_chat(
+    settings: ProviderSettings,
+    system: str,
+    user: str,
+    *,
+    retry: RetryPolicy | None = None,
+) -> str:
     """POST /chat/completions. The API key stays in the header and out of errors.
 
     Groq 429s are retried with Retry-After, then exponential backoff. A 400
@@ -129,11 +176,12 @@ def complete_chat(settings: ProviderSettings, system: str, user: str) -> str:
     headers = {"Content-Type": "application/json"}
     if settings.api_key:
         headers["Authorization"] = f"Bearer {settings.api_key}"
+    policy = retry or api_retry_policy()
     json_mode = True
     dropped_json_mode = False
     while True:
         payload = _chat_payload(settings, system, user, json_mode=json_mode)
-        response = _post(url, headers, payload, settings)
+        response = _post(url, headers, payload, settings, policy)
         if _json_validate_failed(response) and json_mode and not dropped_json_mode:
             detail = _safe_detail(response.text, settings.api_key)
             logger.warning(
@@ -186,9 +234,16 @@ def _chat_payload(
     return payload
 
 
-def _post(url: str, headers: dict, payload: dict, settings: ProviderSettings) -> httpx.Response:
-    """POST once, then retry HTTP 429. Other statuses return immediately."""
+def _post(
+    url: str,
+    headers: dict,
+    payload: dict,
+    settings: ProviderSettings,
+    policy: RetryPolicy,
+) -> httpx.Response:
+    """POST once, then retry HTTP 429. Stop early when the API budget is spent."""
     retries = 0
+    waited = 0.0
     while True:
         try:
             response = httpx.post(url, json=payload, headers=headers, timeout=settings.timeout)
@@ -198,38 +253,46 @@ def _post(url: str, headers: dict, payload: dict, settings: ProviderSettings) ->
                 f"The language model could not be reached ({settings.name}).",
                 502,
             ) from exc
-        if response.status_code != 429 or retries >= _MAX_429_RETRIES:
+        if response.status_code != 429 or retries >= policy.max_retries:
             return response
         retries += 1
-        delay = _retry_delay(response, retries)
+        delay = _retry_delay(response, retries, policy.max_wait)
+        if policy.budget is not None and waited + delay > policy.budget:
+            raise AppError(
+                "rate_limited",
+                "The model is rate limiting requests. Try again after the Retry-After delay.",
+                503,
+                retry_after=max(1, math.ceil(delay)),
+            )
         logger.warning(
             "HTTP 429 from %s; retry %s/%s in %.1fs",
             settings.name,
             retries,
-            _MAX_429_RETRIES,
+            policy.max_retries,
             delay,
         )
         time.sleep(delay)
+        waited += delay
 
 
 def _json_validate_failed(response: httpx.Response) -> bool:
     return response.status_code == 400 and "json_validate_failed" in (response.text or "")
 
 
-def _retry_delay(response: httpx.Response, attempt: int) -> float:
+def _retry_delay(response: httpx.Response, attempt: int, max_wait: float) -> float:
     """Prefer Retry-After. Otherwise 1s, 2s, 4s, doubling each attempt."""
     header = response.headers.get("retry-after", "").strip()
     if header:
         try:
-            return min(max(float(header), 0.0), _MAX_RETRY_AFTER_SECONDS)
+            return min(max(float(header), 0.0), max_wait)
         except ValueError:
             try:
                 moment = parsedate_to_datetime(header)
                 delay = moment.timestamp() - time.time()
-                return min(max(delay, 0.0), _MAX_RETRY_AFTER_SECONDS)
+                return min(max(delay, 0.0), max_wait)
             except (TypeError, ValueError, OSError):
                 pass
-    return min(2.0 ** (attempt - 1), 60.0)
+    return min(2.0 ** (attempt - 1), min(60.0, max_wait))
 
 
 def extract_json_object(text: str) -> dict:

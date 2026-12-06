@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from invoice_extractor.errors import AppError
-from invoice_extractor.llm import ProviderSettings, load_settings
+from invoice_extractor.llm import EVAL_RETRY, ProviderSettings, load_settings
 from invoice_extractor.pipeline import extract_bytes
 from invoice_extractor.schema import InvoiceExtraction
 
@@ -199,6 +199,7 @@ def main(argv: list[str] | None = None) -> int:
                 invoice_path.read_bytes(),
                 invoice_path.name,
                 settings=settings,
+                retry=EVAL_RETRY,
             )
         except AppError as exc:
             failures += 1

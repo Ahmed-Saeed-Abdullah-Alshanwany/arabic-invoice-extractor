@@ -57,9 +57,13 @@ app = FastAPI(
 
 @app.exception_handler(AppError)
 async def handle_app_error(_request, exc: AppError) -> JSONResponse:
+    headers = {}
+    if exc.retry_after is not None:
+        headers["Retry-After"] = str(exc.retry_after)
     return JSONResponse(
         status_code=exc.status_code,
         content={"error": {"code": exc.code, "message": exc.message}},
+        headers=headers,
     )
 
 

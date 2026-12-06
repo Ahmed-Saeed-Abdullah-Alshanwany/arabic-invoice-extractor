@@ -9,7 +9,7 @@ from invoice_extractor.digits import normalize_digits
 from invoice_extractor.errors import AppError
 from invoice_extractor.files import load_document
 from invoice_extractor.heuristic import parse_invoice_text
-from invoice_extractor.llm import ProviderSettings, extract_with_llm, load_settings
+from invoice_extractor.llm import ProviderSettings, RetryPolicy, extract_with_llm, load_settings
 from invoice_extractor.numbers import parse_amount
 from invoice_extractor.ocr import read_image
 from invoice_extractor.schema import (
@@ -26,6 +26,8 @@ def extract_bytes(
     data: bytes,
     filename: str | None = None,
     settings: ProviderSettings | None = None,
+    *,
+    retry: RetryPolicy | None = None,
 ) -> InvoiceExtraction:
     """Extract one invoice. filename is unused; the file header decides the type."""
     del filename
@@ -38,7 +40,7 @@ def extract_bytes(
             raise AppError("no_text", "No readable text was found in this file.", 422)
         text = "\n".join(read_image(image) for image in loaded.images)
         source = "ocr"
-    return extract_text(text, source=source, settings=settings)
+    return extract_text(text, source=source, settings=settings, retry=retry)
 
 
 def extract_text(
@@ -46,6 +48,7 @@ def extract_text(
     *,
     source: str = "ocr",
     settings: ProviderSettings | None = None,
+    retry: RetryPolicy | None = None,
 ) -> InvoiceExtraction:
     """Run the configured reader on text that is already extracted."""
     normalized = normalize_digits(text)
@@ -59,7 +62,7 @@ def extract_text(
     if chosen.name == "heuristic":
         raw = parse_invoice_text(normalized)
     else:
-        raw = extract_with_llm(normalized, chosen)
+        raw = extract_with_llm(normalized, chosen, retry=retry)
     return build_invoice(raw, provider=chosen.name, source=source, source_text=normalized)
 
 
