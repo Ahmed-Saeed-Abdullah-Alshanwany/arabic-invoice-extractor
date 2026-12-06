@@ -1,0 +1,19 @@
+{
+ "invoice_number": "626972",
+ "invoice_date": "2022-09-03",
+ "vendor_name": "Abu Auf",
+ "vendor_tax_number": "584628846",
+ "buyer_name": null,
+ "currency": "EGP",
+ "subtotal": 160.0,
+ "tax": 0.0,
+ "grand_total": 160.0,
+ "_unlabeled_fields": [
+  "buyer_name"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",
+  "file": "0002998f-3b42-4806-b669-6b89a5bfd512.jpg",
+  "labeling": "hand-labeled from the image; dataset QA answers used only as a cross-check"
+ }
+}

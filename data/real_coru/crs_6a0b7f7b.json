@@ -1,0 +1,19 @@
+{
+ "invoice_number": "174375",
+ "invoice_date": "2022-01-01",
+ "vendor_name": "Dunkin' Egypt",
+ "vendor_tax_number": "382107586",
+ "buyer_name": null,
+ "currency": "EGP",
+ "subtotal": 57.87,
+ "tax": 8.1,
+ "grand_total": 66.0,
+ "_unlabeled_fields": [
+  "buyer_name"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",
+  "file": "6a0b7f7b-d321-44a0-894c-3d8a75a85088.jpg",
+  "labeling": "hand-labeled from the image; dataset QA answers used only as a cross-check"
+ }
+}

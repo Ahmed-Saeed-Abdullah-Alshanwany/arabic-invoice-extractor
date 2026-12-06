@@ -1,0 +1,21 @@
+{
+ "invoice_number": "2456",
+ "invoice_date": "2022-05-09",
+ "vendor_name": "BORG ALATEBAA PHAR",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": "EGP",
+ "subtotal": null,
+ "tax": null,
+ "grand_total": 405.0,
+ "_unlabeled_fields": [
+  "buyer_name",
+  "vendor_tax_number",
+  "subtotal"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",
+  "file": "0101b065-9046-4c1b-b6be-2c3e95884ffa.jpg",
+  "labeling": "hand-labeled from the image; dataset QA answers used only as a cross-check"
+ }
+}

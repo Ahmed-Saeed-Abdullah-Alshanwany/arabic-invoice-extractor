@@ -224,3 +224,6 @@ __marimo__/
 
 # Local exports from the review UI
 outputs/
+
+# CORU receipt photos. The license is unclear, so only the labels are committed.
+data/real_coru/*.jpg

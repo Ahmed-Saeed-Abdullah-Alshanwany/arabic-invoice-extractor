@@ -110,15 +110,20 @@ def test_model_http_failure_is_an_app_error(monkeypatch):
     assert caught.value.code == "llm_unavailable"
 
 
+class _HTTPResponse:
+    def __init__(self, status_code: int, text: str, headers: dict | None = None) -> None:
+        self.status_code = status_code
+        self.text = text
+        self.headers = headers or {}
+
+    def json(self):
+        if self.status_code >= 400:
+            raise ValueError("not json")
+        return {"choices": [{"message": {"content": self.text}}]}
+
+
 def _fake_response(content: str):
-    class Response:
-        status_code = 200
-        text = content
-
-        def json(self):
-            return {"choices": [{"message": {"content": content}}]}
-
-    return Response()
+    return _HTTPResponse(200, content)
 
 
 def test_groq_asks_for_json_and_still_parses_a_messy_reply(monkeypatch):
@@ -165,6 +170,99 @@ def test_ollama_asks_for_json_format(monkeypatch):
     assert captured["json"]["format"] == "json"
     assert captured["json"]["response_format"] == {"type": "json_object"}
     assert raw.invoice_number == "INV-8"
+
+
+def test_groq_retries_429_and_honors_retry_after(monkeypatch):
+    sleeps: list[float] = []
+    calls = {"n": 0}
+    monkeypatch.setattr("invoice_extractor.llm.time.sleep", lambda delay: sleeps.append(delay))
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            return _HTTPResponse(429, "rate limit", headers={"retry-after": "2"})
+        return _fake_response('{"invoice_number": "INV-3", "grand_total": 1, "line_items": []}')
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    settings = ProviderSettings(
+        name="groq",
+        model="openai/gpt-oss-20b",
+        base_url="https://api.groq.com/openai/v1",
+        api_key="test-key",
+    )
+    raw = extract_with_llm("Vendor Example Co total 1", settings)
+    assert raw.invoice_number == "INV-3"
+    assert sleeps == [2.0, 2.0]
+    assert calls["n"] == 3
+
+
+def test_groq_429_without_retry_after_backs_off(monkeypatch):
+    sleeps: list[float] = []
+    calls = {"n": 0}
+    monkeypatch.setattr("invoice_extractor.llm.time.sleep", lambda delay: sleeps.append(delay))
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            return _HTTPResponse(429, "rate limit", headers={})
+        return _fake_response('{"invoice_number": "INV-4", "grand_total": 1, "line_items": []}')
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    settings = ProviderSettings(
+        name="groq",
+        model="openai/gpt-oss-20b",
+        base_url="https://api.groq.com/openai/v1",
+        api_key="test-key",
+    )
+    extract_with_llm("Vendor Example Co total 1", settings)
+    assert sleeps == [1.0, 2.0]
+
+
+def test_json_validate_failed_retries_without_response_format(monkeypatch):
+    payloads: list[dict] = []
+    failed = "x" * 400 + "failed_generation-marker-END"
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        payloads.append(json)
+        if len(payloads) == 1:
+            body = '{"error":{"code":"json_validate_failed","failed_generation":"' + failed + '"}}'
+            return _HTTPResponse(400, body, headers={})
+        return _fake_response(
+            'Note {"invoice_number": "INV-5", "grand_total": 9, "line_items": []}'
+        )
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    settings = ProviderSettings(
+        name="groq",
+        model="openai/gpt-oss-20b",
+        base_url="https://api.groq.com/openai/v1",
+        api_key="test-key",
+    )
+    raw = extract_with_llm("Vendor Example Co total 9", settings)
+    assert "response_format" in payloads[0]
+    assert "response_format" not in payloads[1]
+    assert raw.invoice_number == "INV-5"
+    assert raw.grand_total == 9
+
+
+def test_json_validate_failed_error_keeps_failed_generation(monkeypatch):
+    marker = "FAILED_GENERATION_" + ("abc123" * 40)
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        body = '{"error":{"code":"json_validate_failed","failed_generation":"' + marker + '"}}'
+        return _HTTPResponse(400, body, headers={})
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    settings = ProviderSettings(
+        name="groq",
+        model="openai/gpt-oss-20b",
+        base_url="https://api.groq.com/openai/v1",
+        api_key="test-key",
+    )
+    with pytest.raises(AppError) as caught:
+        extract_with_llm("Vendor Example Co total 9", settings)
+    assert marker in caught.value.message
+    assert "json_validate_failed" in caught.value.message
 
 
 def test_invalid_model_json(monkeypatch):

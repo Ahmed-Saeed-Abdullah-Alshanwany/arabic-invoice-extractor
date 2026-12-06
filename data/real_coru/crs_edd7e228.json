@@ -1,0 +1,20 @@
+{
+ "invoice_number": "1000539443",
+ "invoice_date": "2021-11-22",
+ "vendor_name": "LC WAIKIKI",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": "EGP",
+ "subtotal": 483.33,
+ "tax": 67.67,
+ "grand_total": 551.0,
+ "_unlabeled_fields": [
+  "buyer_name",
+  "vendor_tax_number"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",
+  "file": "edd7e228-8b53-46fe-a1df-095b209b5580.jpg",
+  "labeling": "hand-labeled from the image; dataset QA answers used only as a cross-check"
+ }
+}

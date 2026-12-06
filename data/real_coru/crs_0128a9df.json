@@ -1,0 +1,21 @@
+{
+ "invoice_number": "334713895836",
+ "invoice_date": "2022-12-13",
+ "vendor_name": "مصاري",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": "EGP",
+ "subtotal": null,
+ "tax": null,
+ "grand_total": 137.6,
+ "_unlabeled_fields": [
+  "buyer_name",
+  "vendor_tax_number",
+  "subtotal"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",
+  "file": "0128a9df-b434-4238-92bb-13092ed6b7fa.jpg",
+  "labeling": "hand-labeled from the image; dataset QA answers used only as a cross-check"
+ }
+}

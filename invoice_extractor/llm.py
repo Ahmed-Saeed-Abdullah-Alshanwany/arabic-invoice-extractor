@@ -5,8 +5,11 @@ HTTP shape, so one function serves both. The offline parser is not a model.
 """
 
 import json
+import logging
 import os
+import time
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -29,6 +32,9 @@ field_confidence maps field names to a number from 0 to 1. Omit it if you are un
 """
 
 _INVOICE_KEYS = ("line_items", "grand_total", "invoice_number", "vendor_name", "subtotal")
+_MAX_429_RETRIES = 5
+_MAX_RETRY_AFTER_SECONDS = 120.0
+logger = logging.getLogger("invoice_extractor.llm")
 
 
 @dataclass(frozen=True)
@@ -113,34 +119,35 @@ def extract_with_llm(text: str, settings: ProviderSettings) -> RawInvoice:
 
 
 def complete_chat(settings: ProviderSettings, system: str, user: str) -> str:
-    """POST /chat/completions. The API key stays in the header and out of errors."""
+    """POST /chat/completions. The API key stays in the header and out of errors.
+
+    Groq 429s are retried with Retry-After, then exponential backoff. A 400
+    json_validate_failed, which response_format can provoke, is retried once
+    without that field. The tolerant parser still accepts extra text.
+    """
     url = settings.base_url.rstrip("/") + "/chat/completions"
     headers = {"Content-Type": "application/json"}
     if settings.api_key:
         headers["Authorization"] = f"Bearer {settings.api_key}"
-    payload = {
-        "model": settings.model,
-        "temperature": 0,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ],
-        # Groq honors this. Ollama's OpenAI-compatible route does too.
-        # The parser below still accepts a reply wrapped in extra text.
-        "response_format": {"type": "json_object"},
-    }
-    if settings.name == "ollama":
-        payload["format"] = "json"
-    try:
-        response = httpx.post(url, json=payload, headers=headers, timeout=settings.timeout)
-    except httpx.HTTPError as exc:
-        raise AppError(
-            "llm_unavailable",
-            f"The language model could not be reached ({settings.name}).",
-            502,
-        ) from exc
+    json_mode = True
+    dropped_json_mode = False
+    while True:
+        payload = _chat_payload(settings, system, user, json_mode=json_mode)
+        response = _post(url, headers, payload, settings)
+        if _json_validate_failed(response) and json_mode and not dropped_json_mode:
+            detail = _safe_detail(response.text, settings.api_key)
+            logger.warning(
+                "json_validate_failed from %s; retrying without response_format. %s",
+                settings.name,
+                detail,
+            )
+            json_mode = False
+            dropped_json_mode = True
+            continue
+        break
     if response.status_code >= 400:
         detail = _safe_detail(response.text, settings.api_key)
+        logger.error("model HTTP %s from %s: %s", response.status_code, settings.name, detail)
         raise AppError(
             "llm_error",
             f"The language model returned HTTP {response.status_code}. {detail}".strip(),
@@ -155,6 +162,74 @@ def complete_chat(settings: ProviderSettings, system: str, user: str) -> str:
             "The language model response did not include a message.",
             502,
         ) from exc
+
+
+def _chat_payload(
+    settings: ProviderSettings,
+    system: str,
+    user: str,
+    *,
+    json_mode: bool,
+) -> dict:
+    payload: dict = {
+        "model": settings.model,
+        "temperature": 0,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    if settings.name == "ollama":
+        payload["format"] = "json"
+    return payload
+
+
+def _post(url: str, headers: dict, payload: dict, settings: ProviderSettings) -> httpx.Response:
+    """POST once, then retry HTTP 429. Other statuses return immediately."""
+    retries = 0
+    while True:
+        try:
+            response = httpx.post(url, json=payload, headers=headers, timeout=settings.timeout)
+        except httpx.HTTPError as exc:
+            raise AppError(
+                "llm_unavailable",
+                f"The language model could not be reached ({settings.name}).",
+                502,
+            ) from exc
+        if response.status_code != 429 or retries >= _MAX_429_RETRIES:
+            return response
+        retries += 1
+        delay = _retry_delay(response, retries)
+        logger.warning(
+            "HTTP 429 from %s; retry %s/%s in %.1fs",
+            settings.name,
+            retries,
+            _MAX_429_RETRIES,
+            delay,
+        )
+        time.sleep(delay)
+
+
+def _json_validate_failed(response: httpx.Response) -> bool:
+    return response.status_code == 400 and "json_validate_failed" in (response.text or "")
+
+
+def _retry_delay(response: httpx.Response, attempt: int) -> float:
+    """Prefer Retry-After. Otherwise 1s, 2s, 4s, doubling each attempt."""
+    header = response.headers.get("retry-after", "").strip()
+    if header:
+        try:
+            return min(max(float(header), 0.0), _MAX_RETRY_AFTER_SECONDS)
+        except ValueError:
+            try:
+                moment = parsedate_to_datetime(header)
+                delay = moment.timestamp() - time.time()
+                return min(max(delay, 0.0), _MAX_RETRY_AFTER_SECONDS)
+            except (TypeError, ValueError, OSError):
+                pass
+    return min(2.0 ** (attempt - 1), 60.0)
 
 
 def extract_json_object(text: str) -> dict:
@@ -249,7 +324,10 @@ def _timeout() -> float:
 
 
 def _safe_detail(text: str, api_key: str | None) -> str:
-    snippet = " ".join(text.split())[:180]
+    """Full response body, with the API key removed. Not truncated.
+
+    Groq puts failed_generation on json_validate_failed. Cutting the body hides it.
+    """
     if api_key:
-        snippet = snippet.replace(api_key, "***")
-    return snippet
+        text = text.replace(api_key, "***")
+    return text

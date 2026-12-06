@@ -1,6 +1,14 @@
 """The scorer compares fields. It does not call OCR."""
 
-from invoice_extractor.eval import discover, run_footer, run_header, score_invoice, values_match
+from invoice_extractor.eval import (
+    discover,
+    labeled_scores,
+    main,
+    run_footer,
+    run_header,
+    score_invoice,
+    values_match,
+)
 from invoice_extractor.llm import ProviderSettings, load_settings
 from invoice_extractor.pipeline import extract_text
 from tests.conftest import ENGLISH_INVOICE
@@ -100,9 +108,51 @@ def test_header_names_the_provider_and_the_synthetic_set(tmp_path, monkeypatch):
     assert "openai/gpt-oss-20b" in "\n".join(run_header(groq, tmp_path))
 
 
+def test_unlabeled_null_counts_in_the_old_score_and_not_the_new_one():
+    invoice = extract_text(ENGLISH_INVOICE, source="ocr")
+    invoice.buyer_name.value = None
+    truth = {
+        "invoice_number": "INV-1058",
+        "invoice_date": "2025-11-28",
+        "vendor_name": "Nile Medical Supplies",
+        "vendor_tax_number": "312-558-901",
+        "buyer_name": None,
+        "currency": "EGP",
+        "subtotal": 1087.5,
+        "tax": 152.25,
+        "grand_total": 1239.75,
+        "line_items": [],
+        "_unlabeled_fields": ["buyer_name"],
+    }
+    scores = score_invoice(invoice, truth)
+    kept = labeled_scores(scores, truth)
+    assert scores["buyer_name"] is True
+    assert "buyer_name" not in kept
+    assert kept["invoice_number"] is True
+    assert len(kept) == len(scores) - 1
+
+
+def test_missing_image_is_counted_as_an_error(tmp_path, capsys):
+    (tmp_path / "only.json").write_text(
+        '{"invoice_number": "1", "grand_total": 1, "_unlabeled_fields": ["buyer_name"]}\n',
+        encoding="utf-8",
+    )
+    code = main([str(tmp_path)])
+    output = capsys.readouterr().out
+    assert code == 1
+    assert "ERROR missing_image" in output
+    assert "Errors: 1" in output
+    assert "Field accuracy (all fields)" in output
+    assert "Field accuracy (labeled fields only)" in output
+    assert "not in the accuracy ratios" in output
+
+
 def test_discover_pairs_sibling_json(tmp_path):
     (tmp_path / "a.png").write_bytes(b"png")
-    (tmp_path / "a.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "a.json").write_text('{"invoice_number": "1"}\n', encoding="utf-8")
     (tmp_path / "orphan.jpg").write_bytes(b"jpg")
+    (tmp_path / "only.json").write_text('{"grand_total": 1}\n', encoding="utf-8")
     pairs = discover(tmp_path)
-    assert pairs == [(tmp_path / "a.png", tmp_path / "a.json")]
+    assert (tmp_path / "a.png", tmp_path / "a.json") in pairs
+    assert (tmp_path / "only.jpg", tmp_path / "only.json") in pairs
+    assert all(path.suffix != ".jpg" or path.name != "orphan.jpg" for path, _ in pairs)

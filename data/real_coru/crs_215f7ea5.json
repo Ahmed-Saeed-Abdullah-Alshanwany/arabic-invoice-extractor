@@ -1,0 +1,20 @@
+{
+ "invoice_number": "2961048799",
+ "invoice_date": "2022-04-24",
+ "vendor_name": "WE",
+ "vendor_tax_number": "205127088",
+ "buyer_name": null,
+ "currency": "EGP",
+ "subtotal": null,
+ "tax": 15.97,
+ "grand_total": 130.0,
+ "_unlabeled_fields": [
+  "buyer_name",
+  "subtotal"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",
+  "file": "215f7ea5-17fc-4ea0-96d0-e6ac9e11e288.jpg",
+  "labeling": "hand-labeled from the image; dataset QA answers used only as a cross-check"
+ }
+}

@@ -33,26 +33,48 @@ HEADER_FIELDS = (
 LINE_FIELDS = ("description", "quantity", "unit_price", "line_total")
 _NUMBER_FIELDS = {"subtotal", "tax", "grand_total", "quantity", "unit_price", "line_total"}
 _TEXT_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه"})
-_INVOICE_SUFFIXES = {".png", ".jpg", ".jpeg", ".pdf"}
 _AMOUNT_TOLERANCE = 0.05
 
 
 def discover(root: Path) -> list[tuple[Path, Path]]:
-    """Invoice files that have a sibling JSON file with the same stem."""
+    """Ground-truth JSON files and the invoice image or PDF beside them.
+
+    A label whose image has not been downloaded yet is still returned. The
+    image path then points at the missing `.jpg`, and the caller counts an error.
+    """
     pairs: list[tuple[Path, Path]] = []
     if not root.exists():
         return pairs
-    for path in sorted(root.rglob("*")):
-        if path.suffix.lower() not in _INVOICE_SUFFIXES:
+    for truth in sorted(path for path in root.rglob("*.json") if path.is_file()):
+        if not _looks_like_truth(truth):
             continue
-        truth = path.with_suffix(".json")
-        if truth.is_file():
-            pairs.append((path, truth))
+        image = _image_for_truth(truth)
+        pairs.append((image, truth))
     return pairs
 
 
+def _looks_like_truth(path: Path) -> bool:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(data, dict) and ("invoice_number" in data or "grand_total" in data)
+
+
+def _image_for_truth(truth: Path) -> Path:
+    for suffix in (".png", ".jpg", ".jpeg", ".pdf"):
+        candidate = truth.with_suffix(suffix)
+        if candidate.is_file():
+            return candidate
+    return truth.with_suffix(".jpg")
+
+
 def score_invoice(prediction: InvoiceExtraction, truth: dict) -> dict[str, bool]:
-    """Map a field name to whether the prediction matches the truth."""
+    """Map a field name to whether the prediction matches the truth.
+
+    Every header field is scored, including ones listed in `_unlabeled_fields`.
+    That is the original score. `labeled_scores` drops those fields.
+    """
     scores: dict[str, bool] = {}
     for name in HEADER_FIELDS:
         predicted = getattr(prediction, name).value
@@ -71,6 +93,12 @@ def score_invoice(prediction: InvoiceExtraction, truth: dict) -> dict[str, bool]
     if "needs_review" in truth:
         scores["needs_review"] = bool(prediction.needs_review) == bool(truth["needs_review"])
     return scores
+
+
+def labeled_scores(scores: dict[str, bool], truth: dict) -> dict[str, bool]:
+    """Drop fields the label file marks as unlabeled. Other fields stay."""
+    skip = set(truth.get("_unlabeled_fields") or [])
+    return {name: ok for name, ok in scores.items() if name not in skip}
 
 
 def values_match(field: str, predicted: object, expected: object) -> bool:
@@ -137,11 +165,16 @@ def main(argv: list[str] | None = None) -> int:
         print(line)
     print()
 
-    totals: dict[str, list[int]] = {}
+    all_totals: dict[str, list[int]] = {}
+    labeled_totals: dict[str, list[int]] = {}
     failures = 0
-    print(f"{'file':<24} {'correct':>10} {'accuracy':>10} review")
+    print(f"{'file':<24} {'all_fields':>10} {'labeled':>10} review")
     for invoice_path, truth_path in pairs:
         truth = json.loads(truth_path.read_text(encoding="utf-8"))
+        if not invoice_path.is_file():
+            failures += 1
+            print(f"{invoice_path.name:<24} ERROR missing_image: file is not in the folder")
+            continue
         try:
             prediction = extract_bytes(
                 invoice_path.read_bytes(),
@@ -157,17 +190,29 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{invoice_path.name:<24} ERROR {type(exc).__name__}: {exc}")
             continue
         scores = score_invoice(prediction, truth)
-        correct = sum(1 for ok in scores.values() if ok)
+        kept = labeled_scores(scores, truth)
         review = "yes" if prediction.needs_review else "no"
-        ratio = f"{correct}/{len(scores)}"
-        accuracy = _pct(correct, len(scores))
-        print(f"{invoice_path.name:<24} {ratio:>10} {accuracy:>10} {review}")
-        for name, ok in scores.items():
-            bucket = totals.setdefault(_group(name), [0, 0])
-            bucket[0] += int(ok)
-            bucket[1] += 1
+        print(f"{invoice_path.name:<24} {_ratio(scores):>10} {_ratio(kept):>10} {review}")
+        _accumulate(all_totals, scores)
+        _accumulate(labeled_totals, kept)
 
-    print("\nField accuracy")
+    _print_accuracy("Field accuracy (all fields)", all_totals)
+    _print_accuracy("Field accuracy (labeled fields only)", labeled_totals)
+    print(f"Errors: {failures}")
+    print("Errors are files that were not scored. They are not in the accuracy ratios.")
+    print(run_footer(settings, root))
+    return 1 if failures else 0
+
+
+def _accumulate(totals: dict[str, list[int]], scores: dict[str, bool]) -> None:
+    for name, ok in scores.items():
+        bucket = totals.setdefault(_group(name), [0, 0])
+        bucket[0] += int(ok)
+        bucket[1] += 1
+
+
+def _print_accuracy(title: str, totals: dict[str, list[int]]) -> None:
+    print(f"\n{title}")
     overall_hit = 0
     overall_n = 0
     for name in list(HEADER_FIELDS) + list(LINE_FIELDS) + ["needs_review"]:
@@ -178,8 +223,11 @@ def main(argv: list[str] | None = None) -> int:
         overall_n += count
         print(f"  {name:<20} {hit:>3}/{count:<3} {_pct(hit, count)}")
     print(f"  {'overall':<20} {overall_hit:>3}/{overall_n:<3} {_pct(overall_hit, overall_n)}")
-    print(run_footer(settings, root))
-    return 1 if failures else 0
+
+
+def _ratio(scores: dict[str, bool]) -> str:
+    correct = sum(1 for ok in scores.values() if ok)
+    return f"{correct}/{len(scores)}"
 
 
 def _group(name: str) -> str:

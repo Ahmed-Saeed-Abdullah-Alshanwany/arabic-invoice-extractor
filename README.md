@@ -207,7 +207,7 @@ Offline baseline, no key:
 python -m invoice_extractor.eval data/samples
 ```
 
-On the machine that drew the files (Tesseract 5.3, `LLM_PROVIDER` unset) that command reports **91/158**. The lines above the table are the part that matters: heuristic baseline, synthetic samples, not an OCR+LLM result on real invoices. Arabic-Indic pages, the rotated photo, and the QR layout are most of the misses.
+On the machine that drew the files (Tesseract 5.3, `LLM_PROVIDER` unset) that command reports **91/158** for both columns. `all_fields` scores every field. `labeled` drops keys listed in `_unlabeled_fields`. The synthetic set has no unlabeled fields, so the two columns match. Arabic-Indic pages, the rotated photo, and the QR layout are most of the misses. Files that error are counted on an `Errors:` line and are not inside those ratios.
 
 Once `LLM_API_KEY` or `GROQ_API_KEY` is already in the environment, the same script calls Groq. Point it at a folder of real invoices when you have one:
 
@@ -257,6 +257,17 @@ LLM_PROVIDER=groq python -m invoice_extractor.eval data/real
 ```
 
 Keep the real scans out of git if they contain client data. The script only reads the folder you pass. Do not quote the synthetic heuristic total as this command's result.
+
+### Fixed 17-receipt set
+
+`data/real_coru/` holds hand labels for 17 Egyptian receipts from the public CORU / ReceiptSense QA split. The photos are not in git. `checksums.txt` is the SHA-256 of each photo at dataset commit `b032b74f26346da8c4c090d37079b51adbadcb6d`.
+
+```bash
+python scripts/fetch_coru.py
+python -m invoice_extractor.eval data/real_coru
+```
+
+`fetch_coru.py` downloads `QA/test.zip` at that revision and refuses to continue if a hash does not match. Fields listed in `_unlabeled_fields` stay in the `all_fields` score and drop out of the `labeled` score.
 
 ## Tests
 

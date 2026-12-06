@@ -1,0 +1,21 @@
+{
+ "invoice_number": "4852",
+ "invoice_date": "2022-02-20",
+ "vendor_name": "GOURMET FOOD STORES",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": "EGP",
+ "subtotal": null,
+ "tax": null,
+ "grand_total": 706.0,
+ "_unlabeled_fields": [
+  "buyer_name",
+  "vendor_tax_number",
+  "subtotal"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",
+  "file": "f731cb37-14ad-4795-9abc-3fc618c701ce.jpg",
+  "labeling": "hand-labeled from the image; dataset QA answers used only as a cross-check"
+ }
+}

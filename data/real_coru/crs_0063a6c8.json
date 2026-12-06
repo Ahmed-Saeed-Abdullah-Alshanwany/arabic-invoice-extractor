@@ -1,0 +1,19 @@
+{
+ "invoice_number": "3118",
+ "invoice_date": "2022-06-19",
+ "vendor_name": "Starbucks Coffee",
+ "vendor_tax_number": "212719599",
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 40.35,
+ "tax": 5.65,
+ "grand_total": 46.0,
+ "_unlabeled_fields": [
+  "buyer_name"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",
+  "file": "0063a6c8-e3ff-4f14-8ba4-4922c917d141.jpg",
+  "labeling": "hand-labeled from the image; dataset QA answers used only as a cross-check"
+ }
+}

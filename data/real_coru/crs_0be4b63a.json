@@ -1,0 +1,20 @@
+{
+ "invoice_number": "520-1741003",
+ "invoice_date": "2021-11-05",
+ "vendor_name": "Breadfast",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": "EGP",
+ "subtotal": 65.25,
+ "tax": 3.93,
+ "grand_total": 75.25,
+ "_unlabeled_fields": [
+  "buyer_name",
+  "vendor_tax_number"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",
+  "file": "0be4b63a-9035-4466-b8ba-4ee8667fac7c.jpg",
+  "labeling": "hand-labeled from the image; dataset QA answers used only as a cross-check"
+ }
+}
