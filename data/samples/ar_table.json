@@ -1,0 +1,26 @@
+{
+  "invoice_number": "2026044",
+  "invoice_date": "2026-01-09",
+  "vendor_name": "مكتبة الياسمين",
+  "vendor_tax_number": "778120334",
+  "buyer_name": "مدرسة الأمل",
+  "currency": "EGP",
+  "line_items": [
+    {
+      "description": "كتب تمارين",
+      "quantity": 4,
+      "unit_price": 35.0,
+      "line_total": 140.0
+    },
+    {
+      "description": "أقلام رصاص",
+      "quantity": 10,
+      "unit_price": 3.5,
+      "line_total": 35.0
+    }
+  ],
+  "subtotal": 175.0,
+  "tax": 24.5,
+  "grand_total": 199.5,
+  "needs_review": false
+}

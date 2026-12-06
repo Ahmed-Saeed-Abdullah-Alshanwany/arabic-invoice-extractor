@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from invoice_extractor.errors import AppError
+from invoice_extractor.llm import ProviderSettings, load_settings
 from invoice_extractor.pipeline import extract_bytes
 from invoice_extractor.schema import InvoiceExtraction
 
@@ -84,6 +85,33 @@ def values_match(field: str, predicted: object, expected: object) -> bool:
     return _fold(predicted) == _fold(expected)
 
 
+def run_header(settings: ProviderSettings, root: Path) -> list[str]:
+    """Say which reader ran, and that data/samples is not a real-invoice score."""
+    lines = [f"Provider: {settings.name}"]
+    if settings.name == "heuristic":
+        lines.append("Heuristic baseline: the offline parser ran. No language model was called.")
+        lines.append("This is not an OCR+LLM result.")
+    else:
+        lines.append(f"Model: {settings.model}")
+    if (root / "SYNTHETIC.txt").is_file():
+        lines.append("Synthetic samples from scripts/generate_samples.py. Not real invoices.")
+    return lines
+
+
+def run_footer(settings: ProviderSettings, root: Path) -> str:
+    synthetic = (root / "SYNTHETIC.txt").is_file()
+    if settings.name == "heuristic" and synthetic:
+        return (
+            "Overall is the heuristic baseline on synthetic samples, "
+            "not an OCR+LLM result on real invoices."
+        )
+    if settings.name == "heuristic":
+        return "Overall is the heuristic baseline. No language model was called."
+    if synthetic:
+        return f"Overall is the {settings.name} score on synthetic samples, not on real invoices."
+    return f"Overall is the {settings.name} score on this folder."
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) != 1:
@@ -99,13 +127,27 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    try:
+        settings = load_settings()
+    except AppError as exc:
+        print(exc.message, file=sys.stderr)
+        return 1
+
+    for line in run_header(settings, root):
+        print(line)
+    print()
+
     totals: dict[str, list[int]] = {}
     failures = 0
     print(f"{'file':<24} {'correct':>10} {'accuracy':>10} review")
     for invoice_path, truth_path in pairs:
         truth = json.loads(truth_path.read_text(encoding="utf-8"))
         try:
-            prediction = extract_bytes(invoice_path.read_bytes(), invoice_path.name)
+            prediction = extract_bytes(
+                invoice_path.read_bytes(),
+                invoice_path.name,
+                settings=settings,
+            )
         except AppError as exc:
             failures += 1
             print(f"{invoice_path.name:<24} ERROR {exc.code}: {exc.message}")
@@ -136,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         overall_n += count
         print(f"  {name:<20} {hit:>3}/{count:<3} {_pct(hit, count)}")
     print(f"  {'overall':<20} {overall_hit:>3}/{overall_n:<3} {_pct(overall_hit, overall_n)}")
+    print(run_footer(settings, root))
     return 1 if failures else 0
 
 

@@ -1,7 +1,7 @@
-"""OpenAI-compatible chat providers. The heuristic parser is not one of them.
+"""Groq and Ollama share one chat-completions client. Heuristic is the offline fallback.
 
-Groq has a free tier. Ollama runs on the reviewer's machine and needs no key.
-OpenAI and OpenRouter use the same request shape, so a new host is an env change.
+Groq has a free tier. Ollama runs locally and needs no key. Both speak the same
+HTTP shape, so one function serves both. The offline parser is not a model.
 """
 
 import json
@@ -54,22 +54,10 @@ _PRESETS: dict[str, ProviderSettings] = {
         model="openai/gpt-oss-20b",
         base_url="https://api.groq.com/openai/v1",
     ),
-    "openai": ProviderSettings(
-        "openai",
-        model="gpt-4o-mini",
-        base_url="https://api.openai.com/v1",
-    ),
-    "openrouter": ProviderSettings(
-        "openrouter",
-        model="openai/gpt-oss-20b:free",
-        base_url="https://openrouter.ai/api/v1",
-    ),
 }
 
 _KEY_ENV = {
     "groq": ("LLM_API_KEY", "GROQ_API_KEY"),
-    "openai": ("LLM_API_KEY", "OPENAI_API_KEY"),
-    "openrouter": ("LLM_API_KEY", "OPENROUTER_API_KEY"),
     "ollama": ("LLM_API_KEY",),
 }
 

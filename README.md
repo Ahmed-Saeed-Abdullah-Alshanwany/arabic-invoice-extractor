@@ -15,17 +15,17 @@ Built by Ahmed as a client deliverable for freelance work (Upwork, Mostaql).
 - Normalizes dates to ISO `YYYY-MM-DD`. Day/month order is day-first. When both numbers are 12 or less, the date is flagged for review.
 - Checks `quantity × unit price` against the line total, and `subtotal + tax` against the grand total. Printed numbers are kept. A mismatch is a warning, not a silent rewrite.
 - Exports `.xlsx` with an Invoices sheet and a Line items sheet.
-- Ships with five synthetic invoices and an eval script so accuracy can be measured before a real client set exists.
+- Ships with nine synthetic invoices (five Arabic, four English) and an eval script. The default score is the offline parser on those drawings, not a model score on real invoices.
 
 ## Why OCR, then a text model
 
 A vision model can read a page in one call. It is a poor default for this job.
 
-The files that actually arrive are phone photos and Arabic scans. A dedicated OCR engine (`tesseract` with `ara+eng`) is stronger on Arabic body text and on digits than the free-tier vision models, and it runs on the same machine as the API. The text then goes to a small chat model, which only has to structure text it has already been given. That call is cheap enough for Groq's free tier or for a local Ollama model, and the arithmetic check does not trust the model to add.
+The files that actually arrive are phone photos and Arabic scans. Tesseract with `ara+eng` runs on the same machine and reads Arabic words and Western digits well enough to structure. Arabic-Indic digits printed on the page are a weaker spot for this OCR build: the normalizer converts them when the engine emits them, and several synthetic pages exist so that miss is visible. The chat model then only has to structure text it has already been given. That call fits Groq's free tier or a local Ollama model, and the arithmetic check does not trust the model to add.
 
 Digital PDFs skip OCR. If the PDF has a text layer, that text is used directly.
 
-The offline parser (`LLM_PROVIDER=heuristic`) is the default so the sample set, the tests, and the review UI run with no API key. It expects one label per line. Real client photos, with stamps and irregular tables, should use Groq or Ollama. The provider is an environment variable. The HTTP API does not change.
+The offline parser (`LLM_PROVIDER=heuristic`) is the default so the sample set, the tests, and the review UI run with no API key. It is a fallback, not the production reader. It expects one label per line. Real client photos should use Groq or Ollama. The provider is an environment variable. The HTTP API does not change.
 
 A vision model can be added later behind the same provider setting. v1 does not ship one, on purpose.
 
@@ -40,7 +40,7 @@ flowchart LR
   ocr --> digits
   digits --> reader{LLM_PROVIDER}
   reader -->|heuristic| rules[Label parser]
-  reader -->|ollama groq openai openrouter| model[Chat completion]
+  reader -->|ollama or groq| model[Chat completion]
   rules --> math[Arithmetic checks]
   model --> math
   math --> json[Validated JSON]
@@ -178,13 +178,11 @@ Copy `.env.example`. Never commit `.env`.
 
 | `LLM_PROVIDER` | Key | Default model | Use it when |
 | --- | --- | --- | --- |
-| `heuristic` | none | — | Samples, tests, clean labeled invoices |
+| `heuristic` | none | — | Offline fallback. No model call. This is what the sample score measures. |
 | `ollama` | none | `llama3.2` at `http://127.0.0.1:11434/v1` | A model running on this machine |
 | `groq` | `LLM_API_KEY` or `GROQ_API_KEY` | `openai/gpt-oss-20b` | Free tier, real photos |
-| `openai` | `LLM_API_KEY` or `OPENAI_API_KEY` | `gpt-4o-mini` | Paid OpenAI |
-| `openrouter` | `LLM_API_KEY` or `OPENROUTER_API_KEY` | `openai/gpt-oss-20b:free` | Another OpenAI-compatible host |
 
-`LLM_MODEL` and `LLM_BASE_URL` override the defaults. Free-tier model ids change. If a provider returns 404, set `LLM_MODEL` to a current id from that provider's docs. Groq's free chat models were `openai/gpt-oss-20b` and `openai/gpt-oss-120b` as of December 2026.
+`LLM_MODEL` and `LLM_BASE_URL` override the defaults. Free-tier model ids change. If Groq returns 404, set `LLM_MODEL` to a current id from Groq's docs. As of December 2026 the free chat model used here is `openai/gpt-oss-20b`.
 
 Ollama:
 
@@ -201,15 +199,27 @@ LLM_PROVIDER=groq LLM_API_KEY=... uvicorn invoice_extractor.api:app --port 8000
 
 ## Evaluation
 
+The number printed for `data/samples` is the **heuristic baseline on synthetic drawings**. It is not an OCR+LLM result, and it is not a result on real invoices. The script says so in the header and again under the total, and it prints `Provider:` so a Groq run cannot be mistaken for the offline parser.
+
+Offline baseline, no key:
+
 ```bash
 python -m invoice_extractor.eval data/samples
 ```
 
-Each invoice is paired with a JSON file of the same stem (`en_clinic.png` and `en_clinic.json`). The script prints field accuracy. Text matches after case-folding and Arabic alef normalization. Tax numbers match on digits only, so `312-558-901` and `312558901` agree. Amounts match within 0.05. Line items are compared in order. `needs_review` is scored when the truth file includes it.
+On the machine that drew the files (Tesseract 5.3, `LLM_PROVIDER` unset) that command reports **91/158**. The lines above the table are the part that matters: heuristic baseline, synthetic samples, not an OCR+LLM result on real invoices. Arabic-Indic pages, the rotated photo, and the QR layout are most of the misses.
 
-The five files in `data/samples` are synthetic. On this machine, with Tesseract 5 and the default heuristic reader, they score 86/86. `en_phone.jpg` is a compressed photo. `en_mismatch.png` is internally inconsistent (`2 × 100` printed as `250`) and must be flagged. `ar_horizon.png` is Arabic. `en_digital.pdf` uses the PDF text layer and does not need Tesseract.
+Once `LLM_API_KEY` or `GROQ_API_KEY` is already in the environment, the same script calls Groq. Point it at a folder of real invoices when you have one:
 
-Regenerate the pictures with `python scripts/generate_samples.py` (Pillow with libraqm, for the Arabic layout).
+```bash
+LLM_PROVIDER=groq python -m invoice_extractor.eval data/real
+```
+
+Each invoice is paired with a JSON file of the same stem (`en_clinic.png` and `en_clinic.json`). Text matches after case-folding and Arabic alef normalization. Tax numbers match on digits only. Amounts match within 0.05. Line items are compared in order. Ground truth stores Western digits and ISO dates, which is what the API returns after normalization.
+
+`data/samples` is nine files drawn by `scripts/generate_samples.py`. Five are Arabic, four are English. `ar_horizon.png` is a clean Naskh page with Western digits. `ar_kufi.png` is a two-column Kufi form with Arabic-Indic digits. `ar_table.png` is a ruled table in Noto Sans Arabic, also Arabic-Indic. `ar_phone.jpg` is rotated, speckled, and saved as a low-quality JPEG, with Arabic-Indic digits. `ar_zatca.png` adds a phase-1 ZATCA-style QR (TLV tags for seller, VAT number, time, total, and tax) and is labeled synthetic, not a real ZATCA invoice. `en_mismatch.png` prints `2 × 100` as `250` so the checker must flag it. `en_digital.pdf` uses the PDF text layer. Every picture carries the line "Synthetic sample. Not a real invoice."
+
+Regenerate with `python scripts/generate_samples.py` (Pillow with libraqm, plus `qrcode` from `requirements-dev.txt`).
 
 ### A real 20-invoice set
 
@@ -240,13 +250,13 @@ data/real/02.json
 }
 ```
 
-Use null for a field that is truly absent. `invoice_date` is ISO. Amounts are numbers, not strings. Then:
+Use null for a field that is truly absent. `invoice_date` is ISO. Amounts are numbers, not strings. With the key already exported:
 
 ```bash
 LLM_PROVIDER=groq python -m invoice_extractor.eval data/real
 ```
 
-Keep the real scans out of git if they contain client data. The script only reads the folder you pass.
+Keep the real scans out of git if they contain client data. The script only reads the folder you pass. Do not quote the synthetic heuristic total as this command's result.
 
 ## Tests
 
@@ -264,7 +274,7 @@ The model call is mocked. File errors are tested with corrupt bytes, not with a 
 invoice_extractor/api.py        HTTP API
 invoice_extractor/pipeline.py   OCR or PDF text, then the reader, then arithmetic
 invoice_extractor/heuristic.py  offline parser
-invoice_extractor/llm.py        Ollama, Groq, OpenAI, OpenRouter
+invoice_extractor/llm.py        Ollama and Groq
 invoice_extractor/excel.py      workbook export
 invoice_extractor/eval.py       field accuracy
 streamlit_app.py                review UI
@@ -273,4 +283,4 @@ data/samples/                   synthetic invoices and ground truth
 
 ## v1 limits
 
-The heuristic reader wants a label on its own line. It is not a layout model. Real piles of photos should go through Groq or Ollama, and the 20-invoice folder above is how to measure that before promising a number to a client. There is no login, no queue, and no hosted URL yet. The demo GIF and the live link at the top are placeholders until those exist.
+The heuristic reader wants a label on its own line. It is not a layout model, and its score on `data/samples` is not a promise about client photos. Measure Groq or Ollama on the 20-invoice folder above before quoting a number. There is no login, no queue, and no hosted URL yet. The demo GIF and the live link at the top are placeholders until those exist.

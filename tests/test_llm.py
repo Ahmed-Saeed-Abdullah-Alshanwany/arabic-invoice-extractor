@@ -46,13 +46,21 @@ def test_groq_requires_a_key(monkeypatch):
     assert caught.value.code == "llm_not_configured"
 
 
-def test_pipeline_uses_the_model_payload_not_the_heuristic(monkeypatch):
+def test_openai_is_not_a_named_provider(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "openai")
+    with pytest.raises(AppError) as caught:
+        load_settings()
+    assert caught.value.code == "invalid_provider"
+
+
+def test_pipeline_uses_the_model_payload_not_the_heuristic(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
     monkeypatch.setenv("LLM_API_KEY", "sk-test")
 
     def fake_complete(settings, system, user):
         assert settings.api_key == "sk-test"
-        assert settings.model == "gpt-4o-mini"
+        assert settings.model == "openai/gpt-oss-20b"
+        assert settings.base_url == "https://api.groq.com/openai/v1"
         assert "INV-1058" in user
         assert "JSON" in system
         return json.dumps(
@@ -80,7 +88,7 @@ def test_pipeline_uses_the_model_payload_not_the_heuristic(monkeypatch):
 
     monkeypatch.setattr("invoice_extractor.llm.complete_chat", fake_complete)
     invoice = extract_bytes(text_to_pdf(ENGLISH_INVOICE), "invoice.pdf")
-    assert invoice.provider == "openai"
+    assert invoice.provider == "groq"
     assert invoice.line_items[0].quantity.value == 20
     assert invoice.invoice_number.confidence == 0.42
     assert invoice.invoice_number.needs_review is True

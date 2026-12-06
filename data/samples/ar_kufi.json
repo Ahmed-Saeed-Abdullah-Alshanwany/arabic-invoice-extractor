@@ -1,0 +1,26 @@
+{
+  "invoice_number": "2026022",
+  "invoice_date": "2026-04-03",
+  "vendor_name": "شركة السدرة للتصميم",
+  "vendor_tax_number": "456789123",
+  "buyer_name": "استوديو لمى",
+  "currency": "EGP",
+  "line_items": [
+    {
+      "description": "هوية بصرية",
+      "quantity": 1,
+      "unit_price": 1800.0,
+      "line_total": 1800.0
+    },
+    {
+      "description": "بطاقات عمل",
+      "quantity": 3,
+      "unit_price": 150.0,
+      "line_total": 450.0
+    }
+  ],
+  "subtotal": 2250.0,
+  "tax": 315.0,
+  "grand_total": 2565.0,
+  "needs_review": false
+}

@@ -1,0 +1,5 @@
+Synthetic invoices drawn by scripts/generate_samples.py.
+Not real client invoices.
+A score on this folder is not an OCR+LLM result on real invoices.
+Ground truth uses Western digits and ISO dates.
+ar_kufi, ar_table, ar_phone, and ar_zatca are drawn with Arabic-Indic digits.

@@ -1,0 +1,26 @@
+{
+  "invoice_number": "20260315",
+  "invoice_date": "2026-03-15",
+  "vendor_name": "شركة النور للتجارة",
+  "vendor_tax_number": "300000000000003",
+  "buyer_name": "أسواق الرياض",
+  "currency": "SAR",
+  "line_items": [
+    {
+      "description": "أرز بسمتي",
+      "quantity": 2,
+      "unit_price": 25.0,
+      "line_total": 50.0
+    },
+    {
+      "description": "زيت زيتون",
+      "quantity": 1,
+      "unit_price": 40.0,
+      "line_total": 40.0
+    }
+  ],
+  "subtotal": 90.0,
+  "tax": 13.5,
+  "grand_total": 103.5,
+  "needs_review": false
+}

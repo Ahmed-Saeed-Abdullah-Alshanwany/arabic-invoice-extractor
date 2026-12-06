@@ -1,6 +1,7 @@
 """The scorer compares fields. It does not call OCR."""
 
-from invoice_extractor.eval import discover, score_invoice, values_match
+from invoice_extractor.eval import discover, run_footer, run_header, score_invoice, values_match
+from invoice_extractor.llm import ProviderSettings, load_settings
 from invoice_extractor.pipeline import extract_text
 from tests.conftest import ENGLISH_INVOICE
 
@@ -78,6 +79,25 @@ def test_missing_line_counts_as_a_miss():
 def test_values_match_none_to_none():
     assert values_match("buyer_name", None, None) is True
     assert values_match("tax", None, 1) is False
+
+
+def test_header_names_the_provider_and_the_synthetic_set(tmp_path, monkeypatch):
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    settings = load_settings()
+    header = "\n".join(run_header(settings, tmp_path))
+    assert "Provider: heuristic" in header
+    assert "No language model was called" in header
+    assert "not an OCR+LLM" in header
+    (tmp_path / "SYNTHETIC.txt").write_text("synthetic\n", encoding="utf-8")
+    header = "\n".join(run_header(settings, tmp_path))
+    assert "scripts/generate_samples.py" in header
+    assert "Not real invoices" in header
+    footer = run_footer(settings, tmp_path)
+    assert "heuristic baseline on synthetic samples" in footer
+    assert "not an OCR+LLM result on real invoices" in footer
+    groq = ProviderSettings(name="groq", model="openai/gpt-oss-20b")
+    assert "Provider: groq" in "\n".join(run_header(groq, tmp_path))
+    assert "openai/gpt-oss-20b" in "\n".join(run_header(groq, tmp_path))
 
 
 def test_discover_pairs_sibling_json(tmp_path):
