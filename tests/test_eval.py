@@ -2,11 +2,13 @@
 
 from invoice_extractor.eval import (
     discover,
+    labeled_field_names,
     labeled_scores,
     main,
     run_footer,
     run_header,
     score_invoice,
+    strict_misses,
     values_match,
 )
 from invoice_extractor.llm import ProviderSettings, load_settings
@@ -145,6 +147,14 @@ def test_missing_image_is_counted_as_an_error(tmp_path, capsys):
     assert "Field accuracy (all fields)" in output
     assert "Field accuracy (labeled fields only)" in output
     assert "not in the accuracy ratios" in output
+    assert "Field accuracy (strict)" in output
+    # Nine header fields, buyer_name unlabeled, so eight labeled fields are wrong.
+    strict = output.split("Field accuracy (strict)", 1)[1]
+    assert "0/8" in strict
+    misses = strict_misses({"invoice_number": "1", "_unlabeled_fields": ["buyer_name"]})
+    assert set(misses.values()) == {False}
+    assert "buyer_name" not in misses
+    assert "buyer_name" not in labeled_field_names({"_unlabeled_fields": ["buyer_name"]})
 
 
 def test_discover_pairs_sibling_json(tmp_path):

@@ -207,7 +207,7 @@ Offline baseline, no key:
 python -m invoice_extractor.eval data/samples
 ```
 
-On the machine that drew the files (Tesseract 5.3, `LLM_PROVIDER` unset) that command reports **91/158** for both columns. `all_fields` scores every field. `labeled` drops keys listed in `_unlabeled_fields`. The synthetic set has no unlabeled fields, so the two columns match. Arabic-Indic pages, the rotated photo, and the QR layout are most of the misses. Files that error are counted on an `Errors:` line and are not inside those ratios.
+On the machine that drew the files (Tesseract 5.3, `LLM_PROVIDER` unset) that command reports **91/158** for `all_fields`, `labeled`, and `strict`. `all_fields` scores every field. `labeled` drops keys listed in `_unlabeled_fields`. `strict` is the same fields as `labeled`, except a file that errors counts each of those fields as wrong. The synthetic set has no unlabeled fields and no errors, so the three totals match. Arabic-Indic pages, the rotated photo, and the QR layout are most of the misses. `Errors:` is unchanged: those files stay out of `all_fields` and `labeled`. QA uses `strict` for acceptance.
 
 Once `LLM_API_KEY` or `GROQ_API_KEY` is already in the environment, the same script calls Groq. Point it at a folder of real invoices when you have one:
 

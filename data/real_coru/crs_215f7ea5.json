@@ -5,12 +5,11 @@
  "vendor_tax_number": "205127088",
  "buyer_name": null,
  "currency": "EGP",
- "subtotal": null,
+ "subtotal": 114.03,
  "tax": 15.97,
  "grand_total": 130.0,
  "_unlabeled_fields": [
-  "buyer_name",
-  "subtotal"
+  "buyer_name"
  ],
  "_source": {
   "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",

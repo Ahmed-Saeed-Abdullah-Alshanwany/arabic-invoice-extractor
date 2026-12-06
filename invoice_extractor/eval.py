@@ -101,6 +101,23 @@ def labeled_scores(scores: dict[str, bool], truth: dict) -> dict[str, bool]:
     return {name: ok for name, ok in scores.items() if name not in skip}
 
 
+def labeled_field_names(truth: dict) -> list[str]:
+    """Fields strict scoring counts, including when the file fails to extract."""
+    names = list(HEADER_FIELDS)
+    for index, _item in enumerate(truth.get("line_items") or []):
+        for part in LINE_FIELDS:
+            names.append(f"line_{index + 1}_{part}")
+    if "needs_review" in truth:
+        names.append("needs_review")
+    skip = set(truth.get("_unlabeled_fields") or [])
+    return [name for name in names if name not in skip]
+
+
+def strict_misses(truth: dict) -> dict[str, bool]:
+    """Every labeled field on a file that errored counts as wrong."""
+    return {name: False for name in labeled_field_names(truth)}
+
+
 def values_match(field: str, predicted: object, expected: object) -> bool:
     if field in _NUMBER_FIELDS or field in {"quantity", "unit_price", "line_total"}:
         return _numbers_match(predicted, expected)
@@ -167,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
 
     all_totals: dict[str, list[int]] = {}
     labeled_totals: dict[str, list[int]] = {}
+    strict_totals: dict[str, list[int]] = {}
     failures = 0
     print(f"{'file':<24} {'all_fields':>10} {'labeled':>10} review")
     for invoice_path, truth_path in pairs:
@@ -174,6 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         if not invoice_path.is_file():
             failures += 1
             print(f"{invoice_path.name:<24} ERROR missing_image: file is not in the folder")
+            _accumulate(strict_totals, strict_misses(truth))
             continue
         try:
             prediction = extract_bytes(
@@ -184,10 +203,12 @@ def main(argv: list[str] | None = None) -> int:
         except AppError as exc:
             failures += 1
             print(f"{invoice_path.name:<24} ERROR {exc.code}: {exc.message}")
+            _accumulate(strict_totals, strict_misses(truth))
             continue
         except Exception as exc:
             failures += 1
             print(f"{invoice_path.name:<24} ERROR {type(exc).__name__}: {exc}")
+            _accumulate(strict_totals, strict_misses(truth))
             continue
         scores = score_invoice(prediction, truth)
         kept = labeled_scores(scores, truth)
@@ -195,11 +216,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{invoice_path.name:<24} {_ratio(scores):>10} {_ratio(kept):>10} {review}")
         _accumulate(all_totals, scores)
         _accumulate(labeled_totals, kept)
+        _accumulate(strict_totals, kept)
 
     _print_accuracy("Field accuracy (all fields)", all_totals)
     _print_accuracy("Field accuracy (labeled fields only)", labeled_totals)
+    _print_accuracy("Field accuracy (strict)", strict_totals)
     print(f"Errors: {failures}")
     print("Errors are files that were not scored. They are not in the accuracy ratios.")
+    print("Strict counts every labeled field on an error file as wrong.")
     print(run_footer(settings, root))
     return 1 if failures else 0
 
