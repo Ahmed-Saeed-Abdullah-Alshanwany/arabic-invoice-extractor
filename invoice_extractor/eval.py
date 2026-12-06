@@ -1,0 +1,189 @@
+"""Field-level accuracy against ground-truth JSON files.
+
+Pair each invoice with a JSON file of the same stem:
+
+    data/samples/en_clinic.png
+    data/samples/en_clinic.json
+
+Numbers match within 0.05. Text matches after case-folding, alef normalization,
+and ignoring spaces and dashes in tax numbers. Line items are compared in order.
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+from invoice_extractor.errors import AppError
+from invoice_extractor.pipeline import extract_bytes
+from invoice_extractor.schema import InvoiceExtraction
+
+HEADER_FIELDS = (
+    "invoice_number",
+    "invoice_date",
+    "vendor_name",
+    "vendor_tax_number",
+    "buyer_name",
+    "currency",
+    "subtotal",
+    "tax",
+    "grand_total",
+)
+LINE_FIELDS = ("description", "quantity", "unit_price", "line_total")
+_NUMBER_FIELDS = {"subtotal", "tax", "grand_total", "quantity", "unit_price", "line_total"}
+_TEXT_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه"})
+_INVOICE_SUFFIXES = {".png", ".jpg", ".jpeg", ".pdf"}
+_AMOUNT_TOLERANCE = 0.05
+
+
+def discover(root: Path) -> list[tuple[Path, Path]]:
+    """Invoice files that have a sibling JSON file with the same stem."""
+    pairs: list[tuple[Path, Path]] = []
+    if not root.exists():
+        return pairs
+    for path in sorted(root.rglob("*")):
+        if path.suffix.lower() not in _INVOICE_SUFFIXES:
+            continue
+        truth = path.with_suffix(".json")
+        if truth.is_file():
+            pairs.append((path, truth))
+    return pairs
+
+
+def score_invoice(prediction: InvoiceExtraction, truth: dict) -> dict[str, bool]:
+    """Map a field name to whether the prediction matches the truth."""
+    scores: dict[str, bool] = {}
+    for name in HEADER_FIELDS:
+        predicted = getattr(prediction, name).value
+        scores[name] = values_match(name, predicted, truth.get(name))
+    expected_lines = truth.get("line_items") or []
+    for index, expected in enumerate(expected_lines):
+        prefix = f"line_{index + 1}"
+        if index >= len(prediction.line_items):
+            for part in LINE_FIELDS:
+                scores[f"{prefix}_{part}"] = False
+            continue
+        item = prediction.line_items[index]
+        for part in LINE_FIELDS:
+            predicted = getattr(item, part).value
+            scores[f"{prefix}_{part}"] = values_match(part, predicted, expected.get(part))
+    if "needs_review" in truth:
+        scores["needs_review"] = bool(prediction.needs_review) == bool(truth["needs_review"])
+    return scores
+
+
+def values_match(field: str, predicted: object, expected: object) -> bool:
+    if field in _NUMBER_FIELDS or field in {"quantity", "unit_price", "line_total"}:
+        return _numbers_match(predicted, expected)
+    if field == "invoice_date":
+        return _date_match(predicted, expected)
+    if field == "vendor_tax_number":
+        return _digits_only(predicted) == _digits_only(expected)
+    if field == "currency":
+        return _fold(predicted).upper() == _fold(expected).upper()
+    return _fold(predicted) == _fold(expected)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) != 1:
+        print("Usage: python -m invoice_extractor.eval FOLDER", file=sys.stderr)
+        return 2
+    root = Path(args[0])
+    pairs = discover(root)
+    if not pairs:
+        print(f"No invoice + JSON pairs in {root}", file=sys.stderr)
+        print(
+            "Each file needs a sibling with the same name and a .json extension.",
+            file=sys.stderr,
+        )
+        return 1
+
+    totals: dict[str, list[int]] = {}
+    failures = 0
+    print(f"{'file':<24} {'correct':>10} {'accuracy':>10} review")
+    for invoice_path, truth_path in pairs:
+        truth = json.loads(truth_path.read_text(encoding="utf-8"))
+        try:
+            prediction = extract_bytes(invoice_path.read_bytes(), invoice_path.name)
+        except AppError as exc:
+            failures += 1
+            print(f"{invoice_path.name:<24} ERROR {exc.code}: {exc.message}")
+            continue
+        except Exception as exc:
+            failures += 1
+            print(f"{invoice_path.name:<24} ERROR {type(exc).__name__}: {exc}")
+            continue
+        scores = score_invoice(prediction, truth)
+        correct = sum(1 for ok in scores.values() if ok)
+        review = "yes" if prediction.needs_review else "no"
+        ratio = f"{correct}/{len(scores)}"
+        accuracy = _pct(correct, len(scores))
+        print(f"{invoice_path.name:<24} {ratio:>10} {accuracy:>10} {review}")
+        for name, ok in scores.items():
+            bucket = totals.setdefault(_group(name), [0, 0])
+            bucket[0] += int(ok)
+            bucket[1] += 1
+
+    print("\nField accuracy")
+    overall_hit = 0
+    overall_n = 0
+    for name in list(HEADER_FIELDS) + list(LINE_FIELDS) + ["needs_review"]:
+        if name not in totals:
+            continue
+        hit, count = totals[name]
+        overall_hit += hit
+        overall_n += count
+        print(f"  {name:<20} {hit:>3}/{count:<3} {_pct(hit, count)}")
+    print(f"  {'overall':<20} {overall_hit:>3}/{overall_n:<3} {_pct(overall_hit, overall_n)}")
+    return 1 if failures else 0
+
+
+def _group(name: str) -> str:
+    for part in LINE_FIELDS:
+        if name.endswith("_" + part):
+            return part
+    return name
+
+
+def _numbers_match(predicted: object, expected: object) -> bool:
+    if predicted is None and expected is None:
+        return True
+    if predicted is None or expected is None:
+        return False
+    try:
+        return abs(float(predicted) - float(expected)) <= _AMOUNT_TOLERANCE
+    except (TypeError, ValueError):
+        return False
+
+
+def _date_match(predicted: object, expected: object) -> bool:
+    if predicted is None and expected in (None, ""):
+        return True
+    if predicted is None or expected in (None, ""):
+        return False
+    iso = predicted.isoformat() if hasattr(predicted, "isoformat") else str(predicted)
+    return iso == str(expected)
+
+
+def _digits_only(value: object) -> str:
+    if value is None:
+        return ""
+    return re.sub(r"\D", "", str(value))
+
+
+def _fold(value: object) -> str:
+    if value is None:
+        return ""
+    text = str(value).strip().lower().translate(_TEXT_FOLD)
+    return re.sub(r"\s+", " ", text)
+
+
+def _pct(hit: int, count: int) -> str:
+    if count == 0:
+        return "n/a"
+    return f"{hit / count:.1%}"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,25 @@
+[project]
+name = "arabic-invoice-extractor"
+version = "1.0.0"
+description = "Extract structured data from Arabic and English invoice photos and PDFs."
+requires-python = ">=3.11"
+readme = "README.md"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:Warning",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["invoice_extractor", "tests", "streamlit_app.py", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+"invoice_extractor/api.py" = ["B008"]

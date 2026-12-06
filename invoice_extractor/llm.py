@@ -1,0 +1,262 @@
+"""OpenAI-compatible chat providers. The heuristic parser is not one of them.
+
+Groq has a free tier. Ollama runs on the reviewer's machine and needs no key.
+OpenAI and OpenRouter use the same request shape, so a new host is an env change.
+"""
+
+import json
+import os
+from dataclasses import dataclass
+
+import httpx
+
+from invoice_extractor.errors import AppError
+from invoice_extractor.numbers import parse_amount
+from invoice_extractor.schema import RawInvoice, RawLineItem
+
+_SYSTEM_PROMPT = """You extract one invoice from OCR text.
+The invoice may be Arabic, English, or both.
+Reply with one JSON object and no other text. Use null for anything that is not printed.
+Do not calculate a missing total. Copy dates as printed. Numbers must be JSON numbers, not strings.
+currency is an ISO 4217 code when you can tell: EGP, USD, SAR, AED, EUR, GBP. Otherwise null.
+Schema:
+{"invoice_number": null, "invoice_date": null, "vendor_name": null,
+ "vendor_tax_number": null, "buyer_name": null, "currency": null,
+ "line_items": [{"description": null, "quantity": null, "unit_price": null, "line_total": null}],
+ "subtotal": null, "tax": null, "grand_total": null,
+ "field_confidence": {}}
+field_confidence maps field names to a number from 0 to 1. Omit it if you are unsure.
+"""
+
+_INVOICE_KEYS = ("line_items", "grand_total", "invoice_number", "vendor_name", "subtotal")
+
+
+@dataclass(frozen=True)
+class ProviderSettings:
+    name: str
+    model: str | None = None
+    base_url: str | None = None
+    api_key: str | None = None
+    timeout: float = 60.0
+
+
+# Model ids move. LLM_MODEL overrides these. Groq's free chat models were checked
+# against Groq's rate-limit table in December 2026.
+_PRESETS: dict[str, ProviderSettings] = {
+    "heuristic": ProviderSettings("heuristic"),
+    "ollama": ProviderSettings(
+        "ollama",
+        model="llama3.2",
+        base_url="http://127.0.0.1:11434/v1",
+    ),
+    "groq": ProviderSettings(
+        "groq",
+        model="openai/gpt-oss-20b",
+        base_url="https://api.groq.com/openai/v1",
+    ),
+    "openai": ProviderSettings(
+        "openai",
+        model="gpt-4o-mini",
+        base_url="https://api.openai.com/v1",
+    ),
+    "openrouter": ProviderSettings(
+        "openrouter",
+        model="openai/gpt-oss-20b:free",
+        base_url="https://openrouter.ai/api/v1",
+    ),
+}
+
+_KEY_ENV = {
+    "groq": ("LLM_API_KEY", "GROQ_API_KEY"),
+    "openai": ("LLM_API_KEY", "OPENAI_API_KEY"),
+    "openrouter": ("LLM_API_KEY", "OPENROUTER_API_KEY"),
+    "ollama": ("LLM_API_KEY",),
+}
+
+
+def load_settings() -> ProviderSettings:
+    """Read LLM_PROVIDER and optional overrides. Empty provider means heuristic."""
+    name = os.getenv("LLM_PROVIDER", "heuristic").strip().lower() or "heuristic"
+    preset = _PRESETS.get(name)
+    if preset is None:
+        known = ", ".join(sorted(_PRESETS))
+        raise AppError(
+            "invalid_provider",
+            f"Unknown LLM_PROVIDER '{name}'. Use one of: {known}.",
+            503,
+        )
+    api_key = _first_env(_KEY_ENV.get(name, ()))
+    timeout = _timeout()
+    return ProviderSettings(
+        name=name,
+        model=os.getenv("LLM_MODEL", "").strip() or preset.model,
+        base_url=os.getenv("LLM_BASE_URL", "").strip() or preset.base_url,
+        api_key=api_key,
+        timeout=timeout,
+    )
+
+
+def extract_with_llm(text: str, settings: ProviderSettings) -> RawInvoice:
+    """Send OCR text to the configured model and parse the JSON object it returns."""
+    if settings.name != "ollama" and not settings.api_key:
+        raise AppError(
+            "llm_not_configured",
+            f"Set LLM_API_KEY to use the {settings.name} provider, or set LLM_PROVIDER=heuristic.",
+            503,
+        )
+    if not settings.base_url or not settings.model:
+        raise AppError(
+            "llm_not_configured",
+            "Set LLM_BASE_URL and LLM_MODEL for this provider.",
+            503,
+        )
+    clipped = text[:12000]
+    content = complete_chat(settings, _SYSTEM_PROMPT, f"Invoice OCR text:\n{clipped}")
+    try:
+        return raw_from_payload(extract_json_object(content))
+    except AppError:
+        raise
+    except Exception as exc:
+        raise AppError(
+            "llm_invalid_json",
+            "The model JSON did not match the invoice schema.",
+            502,
+        ) from exc
+
+
+def complete_chat(settings: ProviderSettings, system: str, user: str) -> str:
+    """POST /chat/completions. The API key stays in the header and out of errors."""
+    url = settings.base_url.rstrip("/") + "/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    if settings.api_key:
+        headers["Authorization"] = f"Bearer {settings.api_key}"
+    payload = {
+        "model": settings.model,
+        "temperature": 0,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+    }
+    try:
+        response = httpx.post(url, json=payload, headers=headers, timeout=settings.timeout)
+    except httpx.HTTPError as exc:
+        raise AppError(
+            "llm_unavailable",
+            f"The language model could not be reached ({settings.name}).",
+            502,
+        ) from exc
+    if response.status_code >= 400:
+        detail = _safe_detail(response.text, settings.api_key)
+        raise AppError(
+            "llm_error",
+            f"The language model returned HTTP {response.status_code}. {detail}".strip(),
+            502,
+        )
+    try:
+        body = response.json()
+        return str(body["choices"][0]["message"]["content"])
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise AppError(
+            "llm_error",
+            "The language model response did not include a message.",
+            502,
+        ) from exc
+
+
+def extract_json_object(text: str) -> dict:
+    """Pull the invoice object out of a reply that may include a fence or commentary."""
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[-1]
+        if cleaned.endswith("```"):
+            cleaned = cleaned[: cleaned.rfind("```")]
+    decoder = json.JSONDecoder()
+    found: list[dict] = []
+    index = 0
+    while index < len(cleaned):
+        start = cleaned.find("{", index)
+        if start < 0:
+            break
+        try:
+            obj, end = decoder.raw_decode(cleaned[start:])
+        except json.JSONDecodeError:
+            index = start + 1
+            continue
+        if isinstance(obj, dict):
+            found.append(obj)
+        index = start + max(end, 1)
+    for obj in reversed(found):
+        if any(key in obj for key in _INVOICE_KEYS):
+            return obj
+    if found:
+        return found[-1]
+    raise AppError("llm_invalid_json", "The model response was not valid JSON.", 502)
+
+
+def raw_from_payload(payload: dict) -> RawInvoice:
+    """Coerce strings and Arabic-Indic digits before Pydantic sees the object."""
+    items = []
+    for entry in payload.get("line_items") or []:
+        if not isinstance(entry, dict):
+            continue
+        items.append(
+            RawLineItem(
+                description=_text(entry.get("description")),
+                quantity=parse_amount(entry.get("quantity")),
+                unit_price=parse_amount(entry.get("unit_price")),
+                line_total=parse_amount(entry.get("line_total")),
+            )
+        )
+    confidence = payload.get("field_confidence") or {}
+    if not isinstance(confidence, dict):
+        confidence = {}
+    clean_confidence: dict[str, float] = {}
+    for key, value in confidence.items():
+        amount = parse_amount(value)
+        if amount is None:
+            continue
+        clean_confidence[str(key)] = max(0.0, min(1.0, amount))
+    return RawInvoice(
+        invoice_number=_text(payload.get("invoice_number")),
+        invoice_date=_text(payload.get("invoice_date")),
+        vendor_name=_text(payload.get("vendor_name")),
+        vendor_tax_number=_text(payload.get("vendor_tax_number")),
+        buyer_name=_text(payload.get("buyer_name")),
+        currency=_text(payload.get("currency")),
+        line_items=items,
+        subtotal=parse_amount(payload.get("subtotal")),
+        tax=parse_amount(payload.get("tax")),
+        grand_total=parse_amount(payload.get("grand_total")),
+        field_confidence=clean_confidence,
+    )
+
+
+def _text(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _first_env(names: tuple[str, ...]) -> str | None:
+    for name in names:
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    return None
+
+
+def _timeout() -> float:
+    raw = os.getenv("LLM_TIMEOUT_SECONDS", "60").strip() or "60"
+    try:
+        return max(1.0, float(raw))
+    except ValueError:
+        return 60.0
+
+
+def _safe_detail(text: str, api_key: str | None) -> str:
+    snippet = " ".join(text.split())[:180]
+    if api_key:
+        snippet = snippet.replace(api_key, "***")
+    return snippet

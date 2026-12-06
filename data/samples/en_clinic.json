@@ -1,0 +1,26 @@
+{
+  "invoice_number": "INV-1058",
+  "invoice_date": "2025-11-28",
+  "vendor_name": "Nile Medical Supplies",
+  "vendor_tax_number": "312-558-901",
+  "buyer_name": "Hana Farouk Clinic",
+  "currency": "EGP",
+  "line_items": [
+    {
+      "description": "Examination gloves",
+      "quantity": 20,
+      "unit_price": 45.0,
+      "line_total": 900.0
+    },
+    {
+      "description": "Sterile gauze",
+      "quantity": 15,
+      "unit_price": 12.5,
+      "line_total": 187.5
+    }
+  ],
+  "subtotal": 1087.5,
+  "tax": 152.25,
+  "grand_total": 1239.75,
+  "needs_review": false
+}
