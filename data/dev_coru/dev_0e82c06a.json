@@ -1,0 +1,20 @@
+{
+ "invoice_number": "17855",
+ "invoice_date": "2022-10-25",
+ "vendor_name": "الشرقاوي",
+ "vendor_tax_number": "516094254",
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 62.0,
+ "tax": null,
+ "grand_total": 62.0,
+ "_unlabeled_fields": [
+  "buyer_name",
+  "tax"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "0e82c06a-de9c-4169-92d7-aee17063bd80.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

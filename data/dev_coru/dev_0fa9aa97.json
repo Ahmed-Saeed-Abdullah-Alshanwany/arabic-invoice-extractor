@@ -1,0 +1,22 @@
+{
+ "invoice_number": "0003-R04-00140737",
+ "invoice_date": "2022-04-19",
+ "vendor_name": "Raneen",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": null,
+ "tax": null,
+ "grand_total": 1399.0,
+ "_unlabeled_fields": [
+  "vendor_tax_number",
+  "buyer_name",
+  "subtotal",
+  "tax"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "0fa9aa97-e6bf-4a96-aa8c-9e6b116007e7.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

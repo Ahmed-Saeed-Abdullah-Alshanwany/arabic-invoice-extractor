@@ -1,0 +1,21 @@
+{
+ "invoice_number": "319747",
+ "invoice_date": "2022-06-26",
+ "vendor_name": "صيدليات الطوخي",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 742.0,
+ "tax": null,
+ "grand_total": 700.0,
+ "_unlabeled_fields": [
+  "vendor_tax_number",
+  "buyer_name",
+  "tax"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "0e57d2da-f5c8-4224-9d89-40a300858629.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

@@ -1,12 +1,9 @@
 """Send the page image to a Groq vision model.
 
-This module is the candidate replacement for OCR plus a text model. It does not
-call Tesseract. If it wins the strict score on data/real_coru, the OCR path can
-be removed without rewriting the retry or JSON parsing.
-
-Groq's vision docs (checked 2026-12-06, https://console.groq.com/docs/vision):
-qwen/qwen3.8-27b accepts images, JSON mode, at most 3 images, and a request
-that contains an image must be at most 20MB.
+This is the only extraction path. Groq's vision docs (checked 2026-12-06,
+https://console.groq.com/docs/vision): qwen/qwen3.8-27b accepts images, JSON
+mode, at most 3 images, and a request that contains an image must be at most
+20MB.
 """
 
 import base64
@@ -26,6 +23,7 @@ from invoice_extractor.llm import (
     extract_json_object,
     raw_from_payload,
 )
+from invoice_extractor.postprocess import tidy
 from invoice_extractor.schema import RawInvoice
 
 # qwen/qwen3.8-27b is the vision model on Groq's vision page.
@@ -39,7 +37,23 @@ _LONG_EDGE = 2048
 
 _USER = (
     "The attached image is one invoice or receipt. It may be Arabic, English, "
-    "or both, and it may be a phone photo. Read the printed values. "
+    "or both, and it may be a phone photo. Read only what is printed.\n"
+    "invoice_number is the Check#, Invoice#, Order#, Serial#, Receipt#, "
+    "رقم الفاتورة, or رقم الطلب. Never the commercial register (سجل تجاري, "
+    "Commercial Register) and never the tax card. Do not add a leading #.\n"
+    "invoice_date: copy the printed date. Do not rewrite it as ISO. Egyptian "
+    "receipts are day-first, so 05/11/2021 is 5 November 2021. If the year is "
+    "printed first (2022/11/16), keep that order.\n"
+    "grand_total is the printed invoice total (Total, Total Due, الإجمالي, or "
+    "الصافي when that is the sale total). It is not the balance left after a "
+    "gift card or customer credit, not cash tendered, and not the change.\n"
+    "vendor_name is the short brand on the first line, not the legal name, "
+    "branch, or city. Example: Cold Stone, not Cold Stone - CFC Carrefour.\n"
+    "vendor_tax_number is the 9-digit tax card (بطاقة ضريبية) only. Do not glue "
+    "extra digits onto it, and do not use a phone number.\n"
+    "currency is null unless a currency word or symbol is printed (EGP, LE, "
+    "ج.م, جنيه, USD, $, SAR, ريال). Do not guess EGP because the receipt is "
+    "Egyptian.\n"
     "Use null when a value is not printed. Do not calculate a missing total."
 )
 
@@ -55,21 +69,22 @@ def extract_with_vision(
     clock: AttemptClock | None = None,
 ) -> RawInvoice:
     """Read invoice fields from the page image. Returns a RawInvoice."""
+    # Reject a bad file before the key check, so a missing key does not hide it.
+    pages = page_images(data)[:MAX_IMAGES]
+    if not pages:
+        raise AppError("no_text", "This file has no pages to read.", 422)
     if settings.name != "groq":
         raise AppError(
             "vision_requires_groq",
-            "EXTRACT_MODE=vision requires LLM_PROVIDER=groq.",
+            "Vision extraction requires LLM_PROVIDER=groq.",
             503,
         )
     if not settings.api_key:
         raise AppError(
             "llm_not_configured",
-            "Set LLM_API_KEY to use Groq vision, or set EXTRACT_MODE=ocr.",
+            "Set LLM_API_KEY or GROQ_API_KEY to use Groq vision.",
             503,
         )
-    pages = page_images(data)[:MAX_IMAGES]
-    if not pages:
-        raise AppError("no_text", "This file has no pages to read.", 422)
     limit = _jpeg_budget(len(pages))
     urls = [_data_url(fit_jpeg(page, limit)) for page in pages]
     tuned = replace(settings, model=vision_model())
@@ -81,7 +96,7 @@ def extract_with_vision(
         images=urls,
     )
     try:
-        return raw_from_payload(extract_json_object(content))
+        return tidy(raw_from_payload(extract_json_object(content)))
     except AppError:
         raise
     except Exception as exc:

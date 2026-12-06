@@ -3,14 +3,13 @@
 from io import BytesIO
 
 from invoice_extractor.excel import invoices_to_xlsx
-from invoice_extractor.pipeline import extract_text
 from openpyxl import load_workbook
-from tests.conftest import ENGLISH_INVOICE, MISMATCH_INVOICE
+from tests.conftest import mismatch_invoice, sample_invoice
 
 
 def test_workbook_has_summary_and_line_sheets():
-    english = extract_text(ENGLISH_INVOICE, source="ocr")
-    mismatch = extract_text(MISMATCH_INVOICE, source="ocr")
+    english = sample_invoice()
+    mismatch = mismatch_invoice()
     workbook = load_workbook(BytesIO(invoices_to_xlsx([english, mismatch])))
     assert workbook.sheetnames == ["Invoices", "Line items"]
     invoices = workbook["Invoices"]
@@ -29,7 +28,7 @@ def test_workbook_has_summary_and_line_sheets():
 
 
 def test_formula_like_text_is_stored_as_a_string_not_a_formula():
-    invoice = extract_text(ENGLISH_INVOICE, source="ocr")
+    invoice = sample_invoice()
     invoice.vendor_name.value = '=HYPERLINK("http://evil")'
     invoice.buyer_name.value = "+cmd|' /C calc'!A0"
     invoice.vendor_tax_number.value = "@SUM(A1:A2)"
@@ -59,7 +58,7 @@ def test_formula_like_text_is_stored_as_a_string_not_a_formula():
     assert lines["C3"].data_type == "s"
 
     # A normal name is unchanged, and no cell in the sheet is a formula.
-    plain = extract_text(ENGLISH_INVOICE, source="ocr")
+    plain = sample_invoice()
     plain_book = load_workbook(BytesIO(invoices_to_xlsx([plain])))
     assert plain_book["Invoices"]["C2"].value == "Nile Medical Supplies"
     assert all(cell.data_type != "f" for row in plain_book["Invoices"] for cell in row)

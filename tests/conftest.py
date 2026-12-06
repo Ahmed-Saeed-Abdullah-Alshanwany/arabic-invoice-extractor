@@ -6,6 +6,8 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 from invoice_extractor.api import app
+from invoice_extractor.pipeline import build_invoice
+from invoice_extractor.schema import RawInvoice
 from PIL import Image
 
 ENGLISH_INVOICE = """
@@ -54,6 +56,60 @@ Subtotal: 250.00
 Tax: 35.00
 Grand total: 285.00
 """.strip()
+
+
+def sample_invoice(**overrides):
+    """A consistent English invoice built without calling a model."""
+    data = {
+        "invoice_number": "INV-1058",
+        "invoice_date": "28/11/2025",
+        "vendor_name": "Nile Medical Supplies",
+        "vendor_tax_number": "312-558-901",
+        "buyer_name": "Hana Farouk Clinic",
+        "currency": "EGP",
+        "line_items": [
+            {
+                "description": "Examination gloves",
+                "quantity": 20,
+                "unit_price": 45,
+                "line_total": 900,
+            },
+            {
+                "description": "Sterile gauze",
+                "quantity": 15,
+                "unit_price": 12.5,
+                "line_total": 187.5,
+            },
+        ],
+        "subtotal": 1087.5,
+        "tax": 152.25,
+        "grand_total": 1239.75,
+    }
+    data.update(overrides)
+    return build_invoice(RawInvoice(**data), provider="groq", source="vision", source_text="")
+
+
+def mismatch_invoice():
+    """Printed line total disagrees with quantity times unit price."""
+    return build_invoice(
+        RawInvoice(
+            invoice_number="INV-3301",
+            invoice_date="19/08/2025",
+            vendor_name="Misr Office Goods",
+            vendor_tax_number="556-120-448",
+            buyer_name="Youssef Adel",
+            currency="EGP",
+            line_items=[
+                {"description": "Paper ream", "quantity": 2, "unit_price": 100, "line_total": 250}
+            ],
+            subtotal=250,
+            tax=35,
+            grand_total=285,
+        ),
+        provider="groq",
+        source="vision",
+        source_text="",
+    )
 
 
 def text_to_pdf(text: str) -> bytes:

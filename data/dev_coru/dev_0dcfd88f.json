@@ -1,0 +1,21 @@
+{
+ "invoice_number": "41480",
+ "invoice_date": "2022-06-06",
+ "vendor_name": "ماركت الحمد",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 215.0,
+ "tax": null,
+ "grand_total": 215.0,
+ "_unlabeled_fields": [
+  "vendor_tax_number",
+  "buyer_name",
+  "tax"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "0dcfd88f-aa73-450a-8411-01269e36c375.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

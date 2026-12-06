@@ -1,7 +1,8 @@
-"""Groq and Ollama share one chat-completions client. Heuristic is the offline fallback.
+"""Groq and Ollama share one chat-completions client.
 
-Groq has a free tier. Ollama runs locally and needs no key. Both speak the same
-HTTP shape, so one function serves both. The offline parser is not a model.
+Groq has a free tier and is the vision provider. Ollama runs locally and needs
+no key. Both speak the same HTTP shape. Invoice extraction sends page images
+through Groq vision; this module is the HTTP client and the retry clock.
 """
 
 import json
@@ -18,11 +19,11 @@ from invoice_extractor.errors import AppError
 from invoice_extractor.numbers import parse_amount
 from invoice_extractor.schema import RawInvoice, RawLineItem
 
-_SYSTEM_PROMPT = """You extract one invoice from OCR text.
-The invoice may be Arabic, English, or both.
+_SYSTEM_PROMPT = """You extract one invoice. It may be Arabic, English, or both.
 Reply with one JSON object and no other text. Use null for anything that is not printed.
 Do not calculate a missing total. Copy dates as printed. Numbers must be JSON numbers, not strings.
-currency is an ISO 4217 code when you can tell: EGP, USD, SAR, AED, EUR, GBP. Otherwise null.
+currency is an ISO 4217 code only when a currency word or symbol is printed:
+EGP, USD, SAR, AED, EUR, GBP. Otherwise null. Do not guess a currency from the country.
 Schema:
 {"invoice_number": null, "invoice_date": null, "vendor_name": null,
  "vendor_tax_number": null, "buyer_name": null, "currency": null,
@@ -110,7 +111,6 @@ class ProviderSettings:
 # Model ids move. LLM_MODEL overrides these. Groq's free chat models were checked
 # against Groq's rate-limit table in December 2026.
 _PRESETS: dict[str, ProviderSettings] = {
-    "heuristic": ProviderSettings("heuristic"),
     "ollama": ProviderSettings(
         "ollama",
         model="llama3.2",
@@ -130,8 +130,8 @@ _KEY_ENV = {
 
 
 def load_settings() -> ProviderSettings:
-    """Read LLM_PROVIDER and optional overrides. Empty provider means heuristic."""
-    name = os.getenv("LLM_PROVIDER", "heuristic").strip().lower() or "heuristic"
+    """Read LLM_PROVIDER and optional overrides. Empty provider means groq."""
+    name = os.getenv("LLM_PROVIDER", "groq").strip().lower() or "groq"
     preset = _PRESETS.get(name)
     if preset is None:
         known = ", ".join(sorted(_PRESETS))
@@ -162,7 +162,7 @@ def extract_with_llm(
     if settings.name != "ollama" and not settings.api_key:
         raise AppError(
             "llm_not_configured",
-            f"Set LLM_API_KEY to use the {settings.name} provider, or set LLM_PROVIDER=heuristic.",
+            f"Set LLM_API_KEY or GROQ_API_KEY to use the {settings.name} provider.",
             503,
         )
     if not settings.base_url or not settings.model:
@@ -257,9 +257,7 @@ def _chat_payload(
     content: str | list[dict] = user
     if images:
         content = [{"type": "text", "text": user}]
-        content.extend(
-            {"type": "image_url", "image_url": {"url": url}} for url in images
-        )
+        content.extend({"type": "image_url", "image_url": {"url": url}} for url in images)
     payload: dict = {
         "model": settings.model,
         "temperature": 0,

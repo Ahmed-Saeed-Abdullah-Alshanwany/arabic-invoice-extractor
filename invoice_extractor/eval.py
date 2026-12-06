@@ -16,8 +16,9 @@ from pathlib import Path
 
 from invoice_extractor.errors import AppError
 from invoice_extractor.llm import EVAL_RETRY, ProviderSettings, load_settings
-from invoice_extractor.pipeline import extract_bytes, load_extract_mode
+from invoice_extractor.pipeline import extract_bytes
 from invoice_extractor.schema import InvoiceExtraction
+from invoice_extractor.vision import vision_model
 
 HEADER_FIELDS = (
     "invoice_number",
@@ -131,30 +132,19 @@ def values_match(field: str, predicted: object, expected: object) -> bool:
 
 
 def run_header(settings: ProviderSettings, root: Path) -> list[str]:
-    """Say which reader ran, and that data/samples is not a real-invoice score."""
-    lines = [f"Provider: {settings.name}", f"Mode: {load_extract_mode()}"]
-    if settings.name == "heuristic":
-        lines.append("Heuristic baseline: the offline parser ran. No language model was called.")
-        lines.append("This is not an OCR+LLM result.")
-    else:
-        lines.append(f"Model: {settings.model}")
+    """Name the provider and the vision model that reads the page."""
+    lines = [f"Provider: {settings.name}", f"Model: {vision_model()}"]
     if (root / "SYNTHETIC.txt").is_file():
         lines.append("Synthetic samples from scripts/generate_samples.py. Not real invoices.")
     return lines
 
 
 def run_footer(settings: ProviderSettings, root: Path) -> str:
-    synthetic = (root / "SYNTHETIC.txt").is_file()
-    if settings.name == "heuristic" and synthetic:
-        return (
-            "Overall is the heuristic baseline on synthetic samples, "
-            "not an OCR+LLM result on real invoices."
-        )
-    if settings.name == "heuristic":
-        return "Overall is the heuristic baseline. No language model was called."
-    if synthetic:
-        return f"Overall is the {settings.name} score on synthetic samples, not on real invoices."
-    return f"Overall is the {settings.name} score on this folder."
+    del settings
+    model = vision_model()
+    if (root / "SYNTHETIC.txt").is_file():
+        return f"Overall is the {model} score on synthetic samples, not on real invoices."
+    return f"Overall is the {model} score on this folder."
 
 
 def main(argv: list[str] | None = None) -> int:

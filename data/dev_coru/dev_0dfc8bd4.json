@@ -1,0 +1,20 @@
+{
+ "invoice_number": "123336",
+ "invoice_date": "2022-12-25",
+ "vendor_name": "اسواق الشريف",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 114.5,
+ "tax": 0,
+ "grand_total": 114.5,
+ "_unlabeled_fields": [
+  "vendor_tax_number",
+  "buyer_name"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "0dfc8bd4-69b6-4ce4-a872-d7fb5b9eee39.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

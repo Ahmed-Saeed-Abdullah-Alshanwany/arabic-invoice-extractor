@@ -1,0 +1,20 @@
+{
+ "invoice_number": "490034547",
+ "invoice_date": "2022-08-19",
+ "vendor_name": "PIXI",
+ "vendor_tax_number": "474424642",
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": null,
+ "tax": 91.98,
+ "grand_total": 749.01,
+ "_unlabeled_fields": [
+  "buyer_name",
+  "subtotal"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "1bef39ee-e4ed-4cca-9a15-42b0a0a7e55c.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

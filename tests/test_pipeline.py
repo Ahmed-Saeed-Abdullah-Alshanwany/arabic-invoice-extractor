@@ -1,13 +1,14 @@
-"""End-to-end extraction on text and on a digital PDF. The model is not called."""
+"""Arithmetic and review rebuilds. The vision model is not called."""
 
-from invoice_extractor.pipeline import build_invoice, extract_bytes, extract_text, revalidate
+from invoice_extractor.pipeline import build_invoice, revalidate
 from invoice_extractor.schema import InvoiceExtraction, RawInvoice
-from tests.conftest import ENGLISH_INVOICE, MISMATCH_INVOICE, text_to_pdf
+from tests.conftest import mismatch_invoice, sample_invoice
 
 
-def test_english_text_is_consistent_and_not_flagged():
-    invoice = extract_text(ENGLISH_INVOICE, source="ocr")
-    assert invoice.provider == "heuristic"
+def test_english_invoice_is_consistent_and_not_flagged():
+    invoice = sample_invoice()
+    assert invoice.provider == "groq"
+    assert invoice.source == "vision"
     assert invoice.invoice_number.value == "INV-1058"
     assert invoice.invoice_date.value.isoformat() == "2025-11-28"
     assert invoice.currency.value == "EGP"
@@ -18,7 +19,7 @@ def test_english_text_is_consistent_and_not_flagged():
 
 
 def test_arithmetic_mismatch_is_flagged_and_the_printed_total_is_kept():
-    invoice = extract_text(MISMATCH_INVOICE, source="ocr")
+    invoice = mismatch_invoice()
     assert invoice.line_items[0].line_total.value == 250
     assert invoice.needs_review is True
     assert any("Line 1" in warning for warning in invoice.warnings)
@@ -26,36 +27,41 @@ def test_arithmetic_mismatch_is_flagged_and_the_printed_total_is_kept():
 
 
 def test_ambiguous_date_is_day_first_and_flagged():
-    text = ENGLISH_INVOICE.replace("Date: 28/11/2025", "Date: 02/03/2026")
-    invoice = extract_text(text, source="ocr")
+    invoice = sample_invoice(invoice_date="02/03/2026")
     assert invoice.invoice_date.value.isoformat() == "2026-03-02"
     assert invoice.invoice_date.needs_review is True
     assert invoice.needs_review is True
 
 
+def test_iso_date_is_not_swapped():
+    invoice = sample_invoice(invoice_date="2021-05-11")
+    assert invoice.invoice_date.value.isoformat() == "2021-05-11"
+    assert invoice.invoice_date.needs_review is False
+
+
 def test_missing_buyer_does_not_force_a_review():
-    text = "\n".join(line for line in ENGLISH_INVOICE.splitlines() if not line.startswith("Buyer"))
-    invoice = extract_text(text, source="ocr")
+    invoice = sample_invoice(buyer_name=None)
     assert invoice.buyer_name.value is None
     assert invoice.buyer_name.needs_review is False
     assert invoice.needs_review is False
 
 
-def test_digital_pdf_uses_the_text_layer():
-    invoice = extract_bytes(text_to_pdf(ENGLISH_INVOICE), "invoice.pdf")
-    assert invoice.source == "pdf_text"
-    assert invoice.vendor_name.value == "Nile Medical Supplies"
-    assert invoice.grand_total.value == 1239.75
-    assert invoice.needs_review is False
-
-
 def test_revalidate_trusts_an_edit_and_rechecks_the_math():
-    invoice = extract_text(ENGLISH_INVOICE, source="ocr")
+    invoice = sample_invoice()
     invoice.line_items[0].line_total.value = 10
     checked = revalidate(invoice)
     assert checked.needs_review is True
     assert checked.line_items[0].line_total.value == 10
     assert any("Line 1" in warning for warning in checked.warnings)
+
+
+def test_revalidate_does_not_truncate_a_tax_id():
+    invoice = sample_invoice()
+    invoice.vendor_tax_number.value = "20021872799"
+    invoice.invoice_number.value = "#108504"
+    checked = revalidate(invoice)
+    assert checked.vendor_tax_number.value == "20021872799"
+    assert checked.invoice_number.value == "#108504"
 
 
 def test_filled_line_total_is_marked_as_calculated():
@@ -72,7 +78,7 @@ def test_filled_line_total_is_marked_as_calculated():
         grand_total=10,
         field_confidence={"invoice_number": 0.9},
     )
-    invoice = build_invoice(raw, provider="heuristic", source="ocr", source_text="Poster")
+    invoice = build_invoice(raw, provider="groq", source="vision", source_text="Poster")
     assert isinstance(invoice, InvoiceExtraction)
     assert invoice.line_items[0].line_total.value == 10
     assert invoice.line_items[0].line_total.needs_review is True

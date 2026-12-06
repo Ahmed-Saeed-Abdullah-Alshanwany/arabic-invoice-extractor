@@ -1,0 +1,20 @@
+{
+ "invoice_number": "3929",
+ "invoice_date": "2022-07-11",
+ "vendor_name": "أولاد حسان",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 254.12,
+ "tax": 0,
+ "grand_total": 254.12,
+ "_unlabeled_fields": [
+  "vendor_tax_number",
+  "buyer_name"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "0a9e1f65-1b80-46ef-8e11-de8aa60ff0cd.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

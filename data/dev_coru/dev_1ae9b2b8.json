@@ -1,0 +1,20 @@
+{
+ "invoice_number": "36227",
+ "invoice_date": "2022-05-07",
+ "vendor_name": "MiCasa",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 90.0,
+ "tax": 0,
+ "grand_total": 95.0,
+ "_unlabeled_fields": [
+  "vendor_tax_number",
+  "buyer_name"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "1ae9b2b8-8d50-4095-b9da-1d0941e11bdd.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

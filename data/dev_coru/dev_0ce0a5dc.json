@@ -1,0 +1,19 @@
+{
+ "invoice_number": "108504",
+ "invoice_date": "2022-11-20",
+ "vendor_name": "dejavu",
+ "vendor_tax_number": "200218727",
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 688.6,
+ "tax": 96.4,
+ "grand_total": 785.0,
+ "_unlabeled_fields": [
+  "buyer_name"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "0ce0a5dc-01ca-4638-aea1-dd34e84a47fb.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

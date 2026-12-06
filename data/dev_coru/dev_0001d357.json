@@ -1,0 +1,20 @@
+{
+ "invoice_number": "32126",
+ "invoice_date": "2022-09-26",
+ "vendor_name": "Lobster",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 1123.85,
+ "tax": 24.0,
+ "grand_total": 1147.85,
+ "_unlabeled_fields": [
+  "vendor_tax_number",
+  "buyer_name"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "0001d357-1c61-4991-a14d-c74b932715a5.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

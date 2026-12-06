@@ -1,0 +1,21 @@
+{
+ "invoice_number": "10526",
+ "invoice_date": "2022-12-19",
+ "vendor_name": "النادي الأهلي",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 12.0,
+ "tax": null,
+ "grand_total": 12.0,
+ "_unlabeled_fields": [
+  "vendor_tax_number",
+  "buyer_name",
+  "tax"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "0d3b45e8-4536-425e-9812-19809f2debe0.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

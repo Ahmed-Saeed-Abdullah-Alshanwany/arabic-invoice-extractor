@@ -1,0 +1,19 @@
+{
+ "invoice_number": "54358",
+ "invoice_date": "2022-09-10",
+ "vendor_name": "خبزة وشاورما",
+ "vendor_tax_number": "625757815",
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 159.649,
+ "tax": 22.351,
+ "grand_total": 182.0,
+ "_unlabeled_fields": [
+  "buyer_name"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "0f5035e2-eddb-41d0-90f5-261e83624bc0.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

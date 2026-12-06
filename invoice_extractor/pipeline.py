@@ -1,45 +1,24 @@
-"""OCR or a PDF text layer, then a pluggable reader, then arithmetic checks."""
+"""Send the page image to Groq vision, then run arithmetic checks."""
 
-import os
 import re
 
 from invoice_extractor.arithmetic import apply_arithmetic
 from invoice_extractor.currency import normalize_currency
 from invoice_extractor.dates import parse_date
 from invoice_extractor.digits import normalize_digits
-from invoice_extractor.errors import AppError
-from invoice_extractor.files import load_document
-from invoice_extractor.heuristic import parse_invoice_text
 from invoice_extractor.llm import (
-    AttemptClock,
     ProviderSettings,
     RetryPolicy,
-    extract_with_llm,
     load_settings,
     start_clock,
 )
 from invoice_extractor.numbers import parse_amount
-from invoice_extractor.ocr import read_image
 from invoice_extractor.schema import (
     InvoiceExtraction,
     LineItem,
     RawInvoice,
     pack,
 )
-
-_MIN_CHARS = 8
-
-
-def load_extract_mode() -> str:
-    """ocr is the text path. vision sends the image to Groq and skips Tesseract."""
-    mode = os.getenv("EXTRACT_MODE", "ocr").strip().lower() or "ocr"
-    if mode not in {"ocr", "vision"}:
-        raise AppError(
-            "invalid_mode",
-            "EXTRACT_MODE must be ocr or vision.",
-            503,
-        )
-    return mode
 
 
 def extract_bytes(
@@ -51,53 +30,18 @@ def extract_bytes(
 ) -> InvoiceExtraction:
     """Extract one invoice. filename is unused; the file header decides the type."""
     del filename
-    # The API clock starts here, before OCR or image preparation.
+    # The API clock starts here, before the image is resized for the model.
     clock = start_clock(retry)
-    if load_extract_mode() == "vision":
-        # Local import keeps the OCR path from loading vision until it is selected.
-        from invoice_extractor.vision import extract_with_vision
+    from invoice_extractor.vision import extract_with_vision
 
-        chosen = settings or load_settings()
-        raw = extract_with_vision(data, chosen, clock=clock)
-        return build_invoice(
-            raw,
-            provider=chosen.name,
-            source="vision",
-            source_text="",
-        )
-    loaded = load_document(data)
-    if loaded.embedded_text:
-        text = loaded.embedded_text
-        source = "pdf_text"
-    else:
-        if not loaded.images:
-            raise AppError("no_text", "No readable text was found in this file.", 422)
-        text = "\n".join(read_image(image) for image in loaded.images)
-        source = "ocr"
-    return extract_text(text, source=source, settings=settings, clock=clock)
-
-
-def extract_text(
-    text: str,
-    *,
-    source: str = "ocr",
-    settings: ProviderSettings | None = None,
-    clock: AttemptClock | None = None,
-) -> InvoiceExtraction:
-    """Run the configured reader on text that is already extracted."""
-    normalized = normalize_digits(text)
-    if len(re.findall(r"[A-Za-z0-9\u0600-\u06FF]", normalized)) < _MIN_CHARS:
-        raise AppError(
-            "no_text",
-            "No readable text was found in this file.",
-            422,
-        )
     chosen = settings or load_settings()
-    if chosen.name == "heuristic":
-        raw = parse_invoice_text(normalized)
-    else:
-        raw = extract_with_llm(normalized, chosen, clock=clock)
-    return build_invoice(raw, provider=chosen.name, source=source, source_text=normalized)
+    raw = extract_with_vision(data, chosen, clock=clock)
+    return build_invoice(
+        raw,
+        provider=chosen.name,
+        source="vision",
+        source_text="",
+    )
 
 
 def revalidate(invoice: InvoiceExtraction) -> InvoiceExtraction:

@@ -227,3 +227,4 @@ outputs/
 
 # CORU receipt photos. The license is unclear, so only the labels are committed.
 data/real_coru/*.jpg
+data/dev_coru/*.jpg

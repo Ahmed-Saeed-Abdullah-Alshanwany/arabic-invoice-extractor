@@ -82,6 +82,18 @@ def parse_date(value: object) -> tuple[date | None, bool]:
             parsed = _make(int(named_us.group(3)), month, int(named_us.group(2)))
             return parsed, False
 
+    # "19-Dec-22" and "19 Dec 2022". The month name fixes the order.
+    named_short = re.search(
+        r"(\d{1,2})[-/\s]+([A-Za-z\u0600-\u06FF.]+)[-/\s]+(\d{2,4})",
+        text,
+    )
+    if named_short:
+        month = _month_number(named_short.group(2))
+        if month:
+            year = _expand_year(int(named_short.group(3)))
+            parsed = _make(year, month, int(named_short.group(1)))
+            return parsed, False
+
     numeric = re.search(r"(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})", text)
     if not numeric:
         return None, False

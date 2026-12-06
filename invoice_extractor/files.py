@@ -59,7 +59,7 @@ def page_images(data: bytes) -> list[Image.Image]:
 
 
 def load_document(data: bytes) -> LoadedDocument:
-    """Open the file. A digital PDF keeps its text layer so we can skip OCR."""
+    """Open the file. A digital PDF keeps its text layer for callers that want it."""
     kind = detect_kind(data)
     if kind == "pdf":
         return _load_pdf(data)

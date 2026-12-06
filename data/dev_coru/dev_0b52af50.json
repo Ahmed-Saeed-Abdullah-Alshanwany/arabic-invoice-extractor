@@ -1,0 +1,19 @@
+{
+ "invoice_number": "109391",
+ "invoice_date": "2022-06-29",
+ "vendor_name": "Cold Stone",
+ "vendor_tax_number": "374090744",
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 17.55,
+ "tax": 2.46,
+ "grand_total": 20.01,
+ "_unlabeled_fields": [
+  "buyer_name"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "0b52af50-23d7-4c9a-bbe8-b29c789036a9.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

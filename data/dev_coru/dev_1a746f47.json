@@ -1,0 +1,23 @@
+{
+ "invoice_number": null,
+ "invoice_date": "2022-08-05",
+ "vendor_name": null,
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": "EGP",
+ "subtotal": 24.0,
+ "tax": null,
+ "grand_total": 24.0,
+ "_unlabeled_fields": [
+  "invoice_number",
+  "vendor_name",
+  "vendor_tax_number",
+  "buyer_name",
+  "tax"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "1a746f47-ae12-4dd1-ad0f-423d0fb9e3ff.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

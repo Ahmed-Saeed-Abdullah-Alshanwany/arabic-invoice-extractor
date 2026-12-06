@@ -12,12 +12,11 @@ from invoice_extractor.eval import (
     values_match,
 )
 from invoice_extractor.llm import ProviderSettings, load_settings
-from invoice_extractor.pipeline import extract_text
-from tests.conftest import ENGLISH_INVOICE
+from tests.conftest import sample_invoice
 
 
 def test_score_perfect_and_wrong_total():
-    invoice = extract_text(ENGLISH_INVOICE, source="ocr")
+    invoice = sample_invoice()
     truth = {
         "invoice_number": "INV-1058",
         "invoice_date": "2025-11-28",
@@ -54,7 +53,7 @@ def test_score_perfect_and_wrong_total():
 
 
 def test_missing_line_counts_as_a_miss():
-    invoice = extract_text(ENGLISH_INVOICE, source="ocr")
+    invoice = sample_invoice()
     truth = {
         "invoice_number": "INV-1058",
         "invoice_date": "2025-11-28",
@@ -91,27 +90,32 @@ def test_values_match_none_to_none():
     assert values_match("tax", None, 1) is False
 
 
-def test_header_names_the_provider_and_the_synthetic_set(tmp_path, monkeypatch):
+def test_header_names_the_vision_model_that_reads_the_page(tmp_path, monkeypatch):
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("VISION_MODEL", raising=False)
     settings = load_settings()
     header = "\n".join(run_header(settings, tmp_path))
-    assert "Provider: heuristic" in header
-    assert "No language model was called" in header
-    assert "not an OCR+LLM" in header
+    assert "Provider: groq" in header
+    assert "Model: qwen/qwen3.8-27b" in header
+    assert "openai/gpt-oss-20b" not in header
     (tmp_path / "SYNTHETIC.txt").write_text("synthetic\n", encoding="utf-8")
     header = "\n".join(run_header(settings, tmp_path))
     assert "scripts/generate_samples.py" in header
     assert "Not real invoices" in header
     footer = run_footer(settings, tmp_path)
-    assert "heuristic baseline on synthetic samples" in footer
-    assert "not an OCR+LLM result on real invoices" in footer
+    assert "qwen/qwen3.8-27b" in footer
+    assert "synthetic samples" in footer
+    assert "not on real invoices" in footer
+    monkeypatch.setenv("VISION_MODEL", "custom/vision-id")
     groq = ProviderSettings(name="groq", model="openai/gpt-oss-20b")
-    assert "Provider: groq" in "\n".join(run_header(groq, tmp_path))
-    assert "openai/gpt-oss-20b" in "\n".join(run_header(groq, tmp_path))
+    printed = "\n".join(run_header(groq, tmp_path))
+    assert "Provider: groq" in printed
+    assert "Model: custom/vision-id" in printed
+    assert "openai/gpt-oss-20b" not in printed
 
 
 def test_unlabeled_null_counts_in_the_old_score_and_not_the_new_one():
-    invoice = extract_text(ENGLISH_INVOICE, source="ocr")
+    invoice = sample_invoice()
     invoice.buyer_name.value = None
     truth = {
         "invoice_number": "INV-1058",

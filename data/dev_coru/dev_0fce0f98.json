@@ -1,0 +1,21 @@
+{
+ "invoice_number": "20",
+ "invoice_date": "2022-11-16",
+ "vendor_name": "respresso",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 250.0,
+ "tax": null,
+ "grand_total": 225.0,
+ "_unlabeled_fields": [
+  "vendor_tax_number",
+  "buyer_name",
+  "tax"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) Receipt/val.zip",
+  "file": "0fce0f98-a62e-41dd-9b5c-58fcfdbf0a2f.jpg",
+  "labeling": "hand-labeled from the image for prompt tuning; not the held-out real_coru set"
+ }
+}

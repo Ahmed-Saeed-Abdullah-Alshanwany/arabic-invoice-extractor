@@ -54,16 +54,18 @@ def test_openai_is_not_a_named_provider(monkeypatch):
     assert caught.value.code == "invalid_provider"
 
 
-def test_pipeline_uses_the_model_payload_not_the_heuristic(monkeypatch):
+def test_pipeline_uses_the_vision_payload(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.delenv("VISION_MODEL", raising=False)
 
-    def fake_complete(settings, system, user, **_kwargs):
+    def fake_complete(settings, system, user, **kwargs):
         assert settings.api_key == "sk-test"
-        assert settings.model == "openai/gpt-oss-20b"
+        assert settings.model == "qwen/qwen3.8-27b"
         assert settings.base_url == "https://api.groq.com/openai/v1"
-        assert "INV-1058" in user
+        assert kwargs.get("images")
         assert "JSON" in system
+        assert "Check#" in user
         return json.dumps(
             {
                 "invoice_number": "INV-1058",
@@ -87,7 +89,7 @@ def test_pipeline_uses_the_model_payload_not_the_heuristic(monkeypatch):
             }
         )
 
-    monkeypatch.setattr("invoice_extractor.llm.complete_chat", fake_complete)
+    monkeypatch.setattr("invoice_extractor.vision.complete_chat", fake_complete)
     invoice = extract_bytes(text_to_pdf(ENGLISH_INVOICE), "invoice.pdf")
     assert invoice.provider == "groq"
     assert invoice.line_items[0].quantity.value == 20
@@ -270,15 +272,17 @@ def test_deadline_includes_work_before_the_model_call(monkeypatch):
     monkeypatch.setenv("GROQ_API_DEADLINE_SECONDS", "45")
     monkeypatch.setattr("invoice_extractor.llm.time.monotonic", lambda: now["t"])
 
-    def read_image(_image):
+    def pages(_data):
         now["t"] += 50
-        return "Invoice number: INV-1\nVendor: Example Co\nGrand total: 10\n"
+        from PIL import Image
+
+        return [Image.new("RGB", (8, 8), "white")]
 
     def fake_post(url, json=None, headers=None, timeout=None):
         posts["n"] += 1
         return _fake_response('{"invoice_number": "INV-1", "grand_total": 10, "line_items": []}')
 
-    monkeypatch.setattr("invoice_extractor.pipeline.read_image", read_image)
+    monkeypatch.setattr("invoice_extractor.vision.page_images", pages)
     monkeypatch.setattr("httpx.post", fake_post)
     with pytest.raises(AppError) as caught:
         extract_bytes(tiny_png(), "photo.png")

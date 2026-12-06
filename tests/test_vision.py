@@ -1,6 +1,4 @@
-"""Vision mode is mocked. It must not call Groq or Tesseract."""
-
-import io
+"""Vision extraction is mocked. It must not call Groq."""
 
 import pytest
 from invoice_extractor.errors import AppError
@@ -27,12 +25,15 @@ def test_fit_jpeg_shrinks_to_the_byte_budget():
 
 def test_vision_sends_the_image_to_the_groq_vision_model(monkeypatch):
     captured = {}
-    monkeypatch.setenv("EXTRACT_MODE", "vision")
     monkeypatch.delenv("VISION_MODEL", raising=False)
 
     def fake_post(url, json=None, headers=None, timeout=None):
         captured["json"] = json
-        body = '{"invoice_number": "INV-9", "grand_total": 12, "line_items": []}'
+        body = (
+            '{"invoice_number": "#INV-9", "vendor_name": "Cold Stone - CFC Carrefour", '
+            '"vendor_tax_number": "200-218-7279", "currency": "not printed", '
+            '"grand_total": 12, "line_items": []}'
+        )
         return _HTTPResponse(200, body)
 
     monkeypatch.setattr("httpx.post", fake_post)
@@ -47,39 +48,53 @@ def test_vision_sends_the_image_to_the_groq_vision_model(monkeypatch):
     assert captured["json"]["model"] == "qwen/qwen3.8-27b"
     assert captured["json"]["response_format"] == {"type": "json_object"}
     assert message[0]["type"] == "text"
+    assert "Check#" in message[0]["text"]
     assert message[1]["type"] == "image_url"
     assert message[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
     assert invoice.source == "vision"
+    assert invoice.provider == "groq"
     assert invoice.invoice_number.value == "INV-9"
+    assert invoice.vendor_name.value == "Cold Stone"
+    assert invoice.vendor_tax_number.value == "200218727"
+    assert invoice.currency.value is None
     assert invoice.grand_total.value == 12
 
 
-def test_vision_requires_groq(monkeypatch):
-    monkeypatch.setenv("EXTRACT_MODE", "vision")
-    settings = ProviderSettings(name="heuristic")
+def test_vision_model_override_is_what_gets_sent(monkeypatch):
+    captured = {}
+    monkeypatch.setenv("VISION_MODEL", "custom/vision-id")
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        captured["model"] = json["model"]
+        return _HTTPResponse(200, '{"invoice_number": "1", "grand_total": 1, "line_items": []}')
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    settings = ProviderSettings(
+        name="groq",
+        model="openai/gpt-oss-20b",
+        base_url="https://api.groq.com/openai/v1",
+        api_key="test-key",
+    )
+    extract_bytes(tiny_png(), "photo.png", settings=settings)
+    assert captured["model"] == "custom/vision-id"
+
+
+def test_vision_requires_groq():
+    settings = ProviderSettings(
+        name="ollama", model="llama3.2", base_url="http://127.0.0.1:11434/v1"
+    )
     with pytest.raises(AppError) as caught:
         extract_bytes(tiny_png(), "photo.png", settings=settings)
     assert caught.value.code == "vision_requires_groq"
 
 
-def test_ocr_mode_does_not_send_an_image(monkeypatch):
-    monkeypatch.setenv("EXTRACT_MODE", "ocr")
-    monkeypatch.setattr(
-        "invoice_extractor.pipeline.read_image",
-        lambda _image: "Invoice number: INV-1\nGrand total: 4\nVendor: Example Co",
+def test_vision_requires_an_api_key():
+    settings = ProviderSettings(
+        name="groq",
+        model="openai/gpt-oss-20b",
+        base_url="https://api.groq.com/openai/v1",
+        api_key=None,
     )
-    called = {"post": False}
-
-    def fake_post(*_args, **_kwargs):
-        called["post"] = True
-        raise AssertionError("ocr mode must not call Groq for this text")
-
-    monkeypatch.setattr("httpx.post", fake_post)
-    settings = ProviderSettings(name="heuristic")
-    image = Image.new("RGB", (40, 40), "white")
-    buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
-    invoice = extract_bytes(buffer.getvalue(), "page.png", settings=settings)
-    assert called["post"] is False
-    assert invoice.source == "ocr"
-    assert invoice.invoice_number.value == "INV-1"
+    with pytest.raises(AppError) as caught:
+        extract_bytes(tiny_png(), "photo.png", settings=settings)
+    assert caught.value.code == "llm_not_configured"

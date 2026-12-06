@@ -3,10 +3,47 @@
 import json
 
 import pymupdf
-import pytest
 from invoice_extractor.files import MAX_PAGES
 from invoice_extractor.schema import InvoiceExtraction
 from tests.conftest import ENGLISH_INVOICE, text_to_pdf, tiny_png
+from tests.test_llm import _HTTPResponse
+
+_VISION_BODY = json.dumps(
+    {
+        "invoice_number": "INV-1058",
+        "invoice_date": "28/11/2025",
+        "vendor_name": "Nile Medical Supplies",
+        "vendor_tax_number": "312-558-901",
+        "buyer_name": "Hana Farouk Clinic",
+        "currency": "EGP",
+        "line_items": [
+            {
+                "description": "Examination gloves",
+                "quantity": 20,
+                "unit_price": 45,
+                "line_total": 900,
+            },
+            {
+                "description": "Sterile gauze",
+                "quantity": 15,
+                "unit_price": 12.5,
+                "line_total": 187.5,
+            },
+        ],
+        "subtotal": 1087.5,
+        "tax": 152.25,
+        "grand_total": 1239.75,
+    }
+)
+
+
+def _mock_vision(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.setattr(
+        "httpx.post",
+        lambda url, json=None, headers=None, timeout=None: _HTTPResponse(200, _VISION_BODY),
+    )
 
 
 def test_health(client):
@@ -77,7 +114,8 @@ def test_too_many_pages(client, monkeypatch):
     assert MAX_PAGES == 10
 
 
-def test_pdf_extract_and_export(client):
+def test_pdf_extract_and_export(client, monkeypatch):
+    _mock_vision(monkeypatch)
     response = client.post(
         "/v1/extract",
         files={"file": ("invoice.pdf", text_to_pdf(ENGLISH_INVOICE), "application/pdf")},
@@ -109,7 +147,8 @@ def test_invalid_export_body(client):
     assert "traceback" not in response.text.lower()
 
 
-def test_batch_keeps_going_after_a_bad_file(client):
+def test_batch_keeps_going_after_a_bad_file(client, monkeypatch):
+    _mock_vision(monkeypatch)
     response = client.post(
         "/v1/extract/batch",
         files=[
@@ -152,27 +191,7 @@ def test_no_text_pdf(client):
     data = document.tobytes()
     document.close()
     response = client.post("/v1/extract", files={"file": ("empty.pdf", data, "application/pdf")})
-    # A blank page has no text layer, so it is rendered and OCR'd.
+    # A blank page is sent to vision. Without a key that is a configuration error.
     assert response.status_code in {200, 422, 503}
     json.loads(response.text)
     assert "Traceback" not in response.text
-
-
-@pytest.mark.skipif(
-    __import__("shutil").which("tesseract") is None,
-    reason="tesseract is not installed",
-)
-def test_sample_images_extract_when_present(client):
-    from pathlib import Path
-
-    sample = Path("data/samples/en_clinic.png")
-    if not sample.exists():
-        pytest.skip("sample invoices have not been generated")
-    response = client.post(
-        "/v1/extract",
-        files={"file": (sample.name, sample.read_bytes(), "image/png")},
-    )
-    assert response.status_code == 200
-    invoice = InvoiceExtraction.model_validate(response.json())
-    assert invoice.invoice_number.value == "INV-1058"
-    assert invoice.grand_total.value == pytest.approx(1239.75)
