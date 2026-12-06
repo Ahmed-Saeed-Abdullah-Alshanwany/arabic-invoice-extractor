@@ -96,19 +96,29 @@ def health() -> dict[str, str]:
     return {"status": "ok", "version": __version__}
 
 
+def _read_upload(upload: UploadFile) -> bytes:
+    """Read the spooled upload. The endpoint itself runs in a worker thread."""
+    upload.file.seek(0)
+    return upload.file.read(MAX_BYTES + 1)
+
+
 @app.post(
     "/v1/extract",
     response_model=InvoiceExtraction,
     responses={415: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
 )
-async def extract_invoice(file: UploadFile = File(...)) -> InvoiceExtraction:
-    """Extract one invoice. The part name is `file`."""
-    data = await file.read(MAX_BYTES + 1)
-    return extract_bytes(data, file.filename)
+def extract_invoice(file: UploadFile = File(...)) -> InvoiceExtraction:
+    """Extract one invoice. The part name is `file`.
+
+    This is a plain function so Starlette runs it in a thread. OCR and the
+    model call block for seconds; an async endpoint would freeze every other
+    request on the event loop while that work ran.
+    """
+    return extract_bytes(_read_upload(file), file.filename)
 
 
 @app.post("/v1/extract/batch", response_model=BatchResponse)
-async def extract_batch(files: list[UploadFile] = File(...)) -> BatchResponse:
+def extract_batch(files: list[UploadFile] = File(...)) -> BatchResponse:
     """Extract several invoices. One bad file does not reject the rest."""
     if not files:
         raise AppError("empty_file", "Upload at least one file.", 422)
@@ -118,7 +128,7 @@ async def extract_batch(files: list[UploadFile] = File(...)) -> BatchResponse:
     for upload in files:
         name = upload.filename or "upload"
         try:
-            data = await upload.read(MAX_BYTES + 1)
+            data = _read_upload(upload)
             results.append(BatchItem(filename=name, invoice=extract_bytes(data, name)))
         except AppError as exc:
             results.append(

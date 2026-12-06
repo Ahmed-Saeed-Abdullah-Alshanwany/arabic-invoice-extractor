@@ -125,7 +125,12 @@ def complete_chat(settings: ProviderSettings, system: str, user: str) -> str:
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
+        # Groq honors this. Ollama's OpenAI-compatible route does too.
+        # The parser below still accepts a reply wrapped in extra text.
+        "response_format": {"type": "json_object"},
     }
+    if settings.name == "ollama":
+        payload["format"] = "json"
     try:
         response = httpx.post(url, json=payload, headers=headers, timeout=settings.timeout)
     except httpx.HTTPError as exc:

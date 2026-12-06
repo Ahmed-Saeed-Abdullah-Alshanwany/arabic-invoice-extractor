@@ -110,6 +110,63 @@ def test_model_http_failure_is_an_app_error(monkeypatch):
     assert caught.value.code == "llm_unavailable"
 
 
+def _fake_response(content: str):
+    class Response:
+        status_code = 200
+        text = content
+
+        def json(self):
+            return {"choices": [{"message": {"content": content}}]}
+
+    return Response()
+
+
+def test_groq_asks_for_json_and_still_parses_a_messy_reply(monkeypatch):
+    captured = {}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        captured["url"] = url
+        captured["json"] = json
+        messy = (
+            "Here is the invoice I found:\n"
+            '{"invoice_number": "INV-7", "grand_total": 3, "line_items": []}\n'
+            "Let me know if you need more."
+        )
+        return _fake_response(messy)
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    settings = ProviderSettings(
+        name="groq",
+        model="openai/gpt-oss-20b",
+        base_url="https://api.groq.com/openai/v1",
+        api_key="test-key",
+    )
+    raw = extract_with_llm("Vendor Example Co invoice total 3", settings)
+    assert captured["json"]["response_format"] == {"type": "json_object"}
+    assert "format" not in captured["json"]
+    assert raw.invoice_number == "INV-7"
+    assert raw.grand_total == 3
+
+
+def test_ollama_asks_for_json_format(monkeypatch):
+    captured = {}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        captured["json"] = json
+        return _fake_response('{"invoice_number": "INV-8", "grand_total": 4, "line_items": []}')
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    settings = ProviderSettings(
+        name="ollama",
+        model="llama3.2",
+        base_url="http://127.0.0.1:11434/v1",
+    )
+    raw = extract_with_llm("Vendor Example Co invoice total 4", settings)
+    assert captured["json"]["format"] == "json"
+    assert captured["json"]["response_format"] == {"type": "json_object"}
+    assert raw.invoice_number == "INV-8"
+
+
 def test_invalid_model_json(monkeypatch):
     monkeypatch.setattr(
         "invoice_extractor.llm.complete_chat",

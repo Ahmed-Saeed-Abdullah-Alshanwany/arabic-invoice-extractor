@@ -38,6 +38,31 @@ _LINE_HEADERS = (
 )
 
 
+# Spreadsheet apps treat a cell as a formula when the text starts with one of
+# these, including after a leading tab or carriage return.
+_FORMULA_PREFIXES = ("=", "+", "-", "@")
+
+
+def _formula_like(value: str) -> bool:
+    if value[:1] in "\t\r\n":
+        return True
+    head = value.lstrip(" \t\r\n")
+    return head[:1] in _FORMULA_PREFIXES
+
+
+def _write_value(sheet, row: int, column: int, value):
+    """Write a cell. Invoice text that looks like a formula is stored as text."""
+    cell = sheet.cell(row, column)
+    if isinstance(value, str) and _formula_like(value):
+        cell.value = value
+        cell.data_type = "s"
+        return cell
+    cell.value = value
+    if isinstance(value, datetime):
+        cell.number_format = "YYYY-MM-DD"
+    return cell
+
+
 def invoices_to_xlsx(invoices: list[InvoiceExtraction]) -> bytes:
     """Build an .xlsx workbook. Amounts are numbers so a client can sum them."""
     workbook = Workbook()
@@ -47,9 +72,7 @@ def invoices_to_xlsx(invoices: list[InvoiceExtraction]) -> bytes:
     for row_index, invoice in enumerate(invoices, start=2):
         values = _invoice_row(invoice)
         for column, value in enumerate(values, start=1):
-            cell = summary.cell(row_index, column, value)
-            if isinstance(value, datetime):
-                cell.number_format = "YYYY-MM-DD"
+            _write_value(summary, row_index, column, value)
         summary.row_dimensions[row_index].height = 18
     _fit(summary, _INVOICE_HEADERS)
     summary.auto_filter.ref = summary.dimensions
@@ -81,7 +104,7 @@ def invoices_to_xlsx(invoices: list[InvoiceExtraction]) -> bytes:
                 " | ".join(dict.fromkeys(reasons)),
             )
             for column, value in enumerate(values, start=1):
-                lines.cell(row_index, column, value)
+                _write_value(lines, row_index, column, value)
             row_index += 1
     _fit(lines, _LINE_HEADERS)
     if row_index > 2:
