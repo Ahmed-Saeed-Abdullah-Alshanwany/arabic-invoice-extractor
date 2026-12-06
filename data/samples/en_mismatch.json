@@ -1,0 +1,20 @@
+{
+  "invoice_number": "INV-3301",
+  "invoice_date": "2025-08-19",
+  "vendor_name": "Misr Office Goods",
+  "vendor_tax_number": "556-120-448",
+  "buyer_name": "Youssef Adel",
+  "currency": "EGP",
+  "line_items": [
+    {
+      "description": "Notebooks",
+      "quantity": 2,
+      "unit_price": 100.0,
+      "line_total": 250.0
+    }
+  ],
+  "subtotal": 250.0,
+  "tax": 35.0,
+  "grand_total": 285.0,
+  "needs_review": true
+}

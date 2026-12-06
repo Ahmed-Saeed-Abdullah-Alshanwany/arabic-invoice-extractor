@@ -1,0 +1,26 @@
+{
+  "invoice_number": "INV-2044",
+  "invoice_date": "2026-01-19",
+  "vendor_name": "Delta Print House",
+  "vendor_tax_number": "883-120-447",
+  "buyer_name": "Mariam Nabil Studio",
+  "currency": "EGP",
+  "line_items": [
+    {
+      "description": "Business cards",
+      "quantity": 5,
+      "unit_price": 80.0,
+      "line_total": 400.0
+    },
+    {
+      "description": "Flyers",
+      "quantity": 10,
+      "unit_price": 15.75,
+      "line_total": 157.5
+    }
+  ],
+  "subtotal": 557.5,
+  "tax": 78.05,
+  "grand_total": 635.55,
+  "needs_review": false
+}

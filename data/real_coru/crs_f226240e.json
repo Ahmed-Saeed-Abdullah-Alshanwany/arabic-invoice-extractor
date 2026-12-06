@@ -1,0 +1,20 @@
+{
+ "invoice_number": "230413",
+ "invoice_date": "2021-09-03",
+ "vendor_name": "dejavu",
+ "vendor_tax_number": null,
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": 218.42,
+ "tax": 30.58,
+ "grand_total": 249.0,
+ "_unlabeled_fields": [
+  "buyer_name",
+  "vendor_tax_number"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",
+  "file": "f226240e-f0fb-4090-b6c5-da4a3d5c14b2.jpg",
+  "labeling": "hand-labeled from the image; dataset QA answers used only as a cross-check"
+ }
+}

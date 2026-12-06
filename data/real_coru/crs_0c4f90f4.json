@@ -1,0 +1,20 @@
+{
+ "invoice_number": "1398670",
+ "invoice_date": "2023-08-01",
+ "vendor_name": "Lulu Hypermarket",
+ "vendor_tax_number": "447599798",
+ "buyer_name": null,
+ "currency": "EGP",
+ "subtotal": null,
+ "tax": null,
+ "grand_total": 143.9,
+ "_unlabeled_fields": [
+  "buyer_name",
+  "subtotal"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",
+  "file": "0c4f90f4-a01e-4ebd-97a1-aa77f1b30305.jpg",
+  "labeling": "hand-labeled from the image; dataset QA answers used only as a cross-check"
+ }
+}

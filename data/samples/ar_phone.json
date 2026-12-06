@@ -1,0 +1,26 @@
+{
+  "invoice_number": "2026112",
+  "invoice_date": "2026-02-28",
+  "vendor_name": "مخبز السنابل",
+  "vendor_tax_number": "159753468",
+  "buyer_name": "عائلة حسن",
+  "currency": "EGP",
+  "line_items": [
+    {
+      "description": "خبز بلدي",
+      "quantity": 5,
+      "unit_price": 8.0,
+      "line_total": 40.0
+    },
+    {
+      "description": "كعك",
+      "quantity": 2,
+      "unit_price": 22.5,
+      "line_total": 45.0
+    }
+  ],
+  "subtotal": 85.0,
+  "tax": 11.9,
+  "grand_total": 96.9,
+  "needs_review": false
+}

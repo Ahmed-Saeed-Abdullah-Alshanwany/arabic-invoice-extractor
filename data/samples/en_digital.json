@@ -1,0 +1,26 @@
+{
+  "invoice_number": "INV-4410",
+  "invoice_date": "2026-04-09",
+  "vendor_name": "Red Sea Consulting",
+  "vendor_tax_number": "778-221-903",
+  "buyer_name": "Luxor Hotels",
+  "currency": "USD",
+  "line_items": [
+    {
+      "description": "Workshop day",
+      "quantity": 2,
+      "unit_price": 400.0,
+      "line_total": 800.0
+    },
+    {
+      "description": "Travel expenses",
+      "quantity": 1,
+      "unit_price": 120.0,
+      "line_total": 120.0
+    }
+  ],
+  "subtotal": 920.0,
+  "tax": 0.0,
+  "grand_total": 920.0,
+  "needs_review": false
+}

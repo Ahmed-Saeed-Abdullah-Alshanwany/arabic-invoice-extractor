@@ -1,0 +1,20 @@
+{
+ "invoice_number": "0020033897623283",
+ "invoice_date": "2021-09-02",
+ "vendor_name": "DEFACTO EGYPT LTD",
+ "vendor_tax_number": "447567098",
+ "buyer_name": null,
+ "currency": null,
+ "subtotal": null,
+ "tax": 24.32,
+ "grand_total": 198.0,
+ "_unlabeled_fields": [
+  "buyer_name",
+  "subtotal"
+ ],
+ "_source": {
+  "dataset": "abdoelsayed/CORU (ReceiptSense) QA/test.zip",
+  "file": "18f9c78e-7e04-4074-9390-efba2c9ab4d7.jpg",
+  "labeling": "hand-labeled from the image; dataset QA answers used only as a cross-check"
+ }
+}

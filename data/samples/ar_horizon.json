@@ -1,0 +1,26 @@
+{
+  "invoice_number": "2026014",
+  "invoice_date": "2026-03-15",
+  "vendor_name": "شركة الأفق للتجارة",
+  "vendor_tax_number": "204893321",
+  "buyer_name": "مكتب النور للاستشارات",
+  "currency": "EGP",
+  "line_items": [
+    {
+      "description": "تصميم شعار",
+      "quantity": 1,
+      "unit_price": 2500.0,
+      "line_total": 2500.0
+    },
+    {
+      "description": "طباعة كروت",
+      "quantity": 2,
+      "unit_price": 350.0,
+      "line_total": 700.0
+    }
+  ],
+  "subtotal": 3200.0,
+  "tax": 448.0,
+  "grand_total": 3648.0,
+  "needs_review": false
+}
