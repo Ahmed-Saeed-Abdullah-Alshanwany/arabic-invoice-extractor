@@ -16,7 +16,7 @@ from pathlib import Path
 
 from invoice_extractor.errors import AppError
 from invoice_extractor.llm import EVAL_RETRY, ProviderSettings, load_settings
-from invoice_extractor.pipeline import extract_bytes
+from invoice_extractor.pipeline import extract_bytes, load_extract_mode
 from invoice_extractor.schema import InvoiceExtraction
 
 HEADER_FIELDS = (
@@ -132,7 +132,7 @@ def values_match(field: str, predicted: object, expected: object) -> bool:
 
 def run_header(settings: ProviderSettings, root: Path) -> list[str]:
     """Say which reader ran, and that data/samples is not a real-invoice score."""
-    lines = [f"Provider: {settings.name}"]
+    lines = [f"Provider: {settings.name}", f"Mode: {load_extract_mode()}"]
     if settings.name == "heuristic":
         lines.append("Heuristic baseline: the offline parser ran. No language model was called.")
         lines.append("This is not an OCR+LLM result.")

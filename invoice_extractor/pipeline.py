@@ -1,5 +1,6 @@
 """OCR or a PDF text layer, then a pluggable reader, then arithmetic checks."""
 
+import os
 import re
 
 from invoice_extractor.arithmetic import apply_arithmetic
@@ -22,6 +23,18 @@ from invoice_extractor.schema import (
 _MIN_CHARS = 8
 
 
+def load_extract_mode() -> str:
+    """ocr is the text path. vision sends the image to Groq and skips Tesseract."""
+    mode = os.getenv("EXTRACT_MODE", "ocr").strip().lower() or "ocr"
+    if mode not in {"ocr", "vision"}:
+        raise AppError(
+            "invalid_mode",
+            "EXTRACT_MODE must be ocr or vision.",
+            503,
+        )
+    return mode
+
+
 def extract_bytes(
     data: bytes,
     filename: str | None = None,
@@ -31,6 +44,18 @@ def extract_bytes(
 ) -> InvoiceExtraction:
     """Extract one invoice. filename is unused; the file header decides the type."""
     del filename
+    if load_extract_mode() == "vision":
+        # Local import keeps the OCR path from loading vision until it is selected.
+        from invoice_extractor.vision import extract_with_vision
+
+        chosen = settings or load_settings()
+        raw = extract_with_vision(data, chosen, retry=retry)
+        return build_invoice(
+            raw,
+            provider=chosen.name,
+            source="vision",
+            source_text="",
+        )
     loaded = load_document(data)
     if loaded.embedded_text:
         text = loaded.embedded_text

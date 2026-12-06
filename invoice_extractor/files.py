@@ -49,6 +49,15 @@ def detect_kind(data: bytes) -> str:
     )
 
 
+def page_images(data: bytes) -> list[Image.Image]:
+    """Raster pages. PDFs are rendered even when they also have a text layer."""
+    kind = detect_kind(data)
+    if kind != "pdf":
+        return [_load_image(data)]
+    document = _open_pdf(data)
+    return [_render_page(page, zoom=2.0) for page in document]
+
+
 def load_document(data: bytes) -> LoadedDocument:
     """Open the file. A digital PDF keeps its text layer so we can skip OCR."""
     kind = detect_kind(data)

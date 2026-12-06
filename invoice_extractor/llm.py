@@ -165,6 +165,7 @@ def complete_chat(
     user: str,
     *,
     retry: RetryPolicy | None = None,
+    images: list[str] | None = None,
 ) -> str:
     """POST /chat/completions. The API key stays in the header and out of errors.
 
@@ -180,7 +181,7 @@ def complete_chat(
     json_mode = True
     dropped_json_mode = False
     while True:
-        payload = _chat_payload(settings, system, user, json_mode=json_mode)
+        payload = _chat_payload(settings, system, user, json_mode=json_mode, images=images)
         response = _post(url, headers, payload, settings, policy)
         if _json_validate_failed(response) and json_mode and not dropped_json_mode:
             detail = _safe_detail(response.text, settings.api_key)
@@ -218,13 +219,20 @@ def _chat_payload(
     user: str,
     *,
     json_mode: bool,
+    images: list[str] | None = None,
 ) -> dict:
+    content: str | list[dict] = user
+    if images:
+        content = [{"type": "text", "text": user}]
+        content.extend(
+            {"type": "image_url", "image_url": {"url": url}} for url in images
+        )
     payload: dict = {
         "model": settings.model,
         "temperature": 0,
         "messages": [
             {"role": "system", "content": system},
-            {"role": "user", "content": user},
+            {"role": "user", "content": content},
         ],
     }
     if json_mode:

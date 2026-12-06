@@ -197,6 +197,14 @@ Groq:
 LLM_PROVIDER=groq LLM_API_KEY=... uvicorn invoice_extractor.api:app --port 8000
 ```
 
+`EXTRACT_MODE=vision` sends the page image to Groq's vision model (`qwen/qwen3.8-27b`, at most 3 images, request under 20MB) and does not run Tesseract. `EXTRACT_MODE=ocr` remains the default. Compare them on the real receipts with:
+
+```bash
+EXTRACT_MODE=vision LLM_PROVIDER=groq python -m invoice_extractor.eval data/real_coru
+```
+
+The key must already be in `LLM_API_KEY` or `GROQ_API_KEY`. Acceptance is the `strict` line. Vision lives in `invoice_extractor/vision.py` so the OCR path can be removed later if vision wins.
+
 ## Evaluation
 
 The number printed for `data/samples` is the **heuristic baseline on synthetic drawings**. It is not an OCR+LLM result, and it is not a result on real invoices. The script says so in the header and again under the total, and it prints `Provider:` so a Groq run cannot be mistaken for the offline parser.
